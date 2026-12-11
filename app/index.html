@@ -281,6 +281,26 @@
     return response.json();
   }
 
+  // Đọc metadata của archive để biết tên lớp dữ liệu thật. Nếu kiểu hiển thị
+  // dùng sai tên lớp thì bản đồ sẽ trống, nên ghi thẳng tên thật vào chẩn đoán.
+  async function describeArchive(url) {
+    try {
+      const archive = new pmtiles.PMTiles(url);
+      const metadata = await archive.getMetadata();
+      const ids = (metadata.vector_layers || []).map((layer) => layer.id);
+      log("lớp dữ liệu: " + (ids.length ? ids.join(", ") : "không khai báo vector_layers"));
+      if (ids.length) {
+        const used = ["earth", "water", "landuse", "natural", "roads", "boundaries", "places"];
+        const missing = used.filter((id) => ids.indexOf(id) === -1);
+        if (missing.length) log("thiếu lớp trong kiểu hiển thị: " + missing.join(", "));
+      }
+      const header = await archive.getHeader();
+      log("archive: zoom " + header.minZoom + "-" + header.maxZoom + ", tile type " + header.tileType);
+    } catch (error) {
+      log("metadata: " + (error && error.message ? error.message : error));
+    }
+  }
+
   async function connect() {
     if (!token()) { fail("Chưa nhập token"); return; }
     chip.textContent = "đang kết nối";
@@ -293,6 +313,7 @@
       chip.textContent = "đã kết nối";
       renderCatalog();
       showOnlineNational();
+      await describeArchive(nationalURL());
     } catch (error) {
       fail(error.message);
     }
