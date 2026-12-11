@@ -1,0 +1,79 @@
+name: Repair Vietnam map catalog
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/repair-catalog.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  repair-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      R2_BUCKET: vietnam-offline-maps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y awscli
+      - name: Validate existing R2 objects and publish catalog
+        run: |
+          set -euo pipefail
+          test -n "$AWS_ACCESS_KEY_ID"
+          test -n "$AWS_SECRET_ACCESS_KEY"
+          test -n "$CF_ACCOUNT_ID"
+          ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          python - <<'PY'
+          import json, pathlib, subprocess, datetime, os
+          endpoint=f"https://{os.environ['CF_ACCOUNT_ID']}.r2.cloudflarestorage.com"
+          bucket=os.environ["R2_BUCKET"]
+          def size(key):
+              value=subprocess.check_output([
+                  "aws","--endpoint-url",endpoint,"s3api","head-object",
+                  "--bucket",bucket,"--key",key,"--query","ContentLength","--output","text"
+              ],text=True).strip()
+              return int(value)
+          national_key="v1/national/vietnam.pmtiles"
+          catalog={
+              "schema_version":2,
+              "source":"Geofabrik / OpenStreetMap",
+              "bucket":bucket,
+              "access":"private",
+              "national":{"file":national_key,"bytes":size(national_key)},
+              "provinces":[],
+              "routing":None,
+              "routing_uploaded":False,
+              "built_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat()
+          }
+          provinces=json.loads(pathlib.Path("config/provinces.json").read_text(encoding="utf-8"))
+          if len(provinces)!=34:
+              raise SystemExit(f"Expected 34 provinces in config, found {len(provinces)}")
+          for p in provinces:
+              slug=p["slug"]
+              key=f"v1/provinces/{slug}/{slug}.pmtiles"
+              catalog["provinces"].append({
+                  "slug":slug,"name":p["name"],"file":key,"bytes":size(key)
+              })
+          try:
+              key="v1/routing/valhalla-tiles.tar.gz"
+              catalog["routing"]={
+                  "file":key,"format":"valhalla","archive":"tar.gz",
+                  "bytes":size(key),"uploaded":True
+              }
+              catalog["routing_uploaded"]=True
+          except subprocess.CalledProcessError:
+              print("Routing object not found; catalog will mark routing unavailable.")
+          if catalog["national"]["bytes"]<=0 or any(p["bytes"]<=0 for p in catalog["provinces"]):
+              raise SystemExit("One or more required map objects are empty.")
+          pathlib.Path("catalog.json").write_text(
+              json.dumps(catalog,ensure_ascii=False,indent=2),encoding="utf-8"
+          )
+          PY
+          aws --endpoint-url "$ENDPOINT" s3 cp catalog.json "s3://${R2_BUCKET}/catalog.json" --content-type application/json
