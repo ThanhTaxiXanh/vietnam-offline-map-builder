@@ -18,7 +18,7 @@ Actions → Build Vietnam offline maps → Run workflow. Chạy `national` trư�
 `catalog.json` chỉ được tạo từ object đã kiểm tra thật trên R2 bằng `head-object` (`src/build_catalog.py`); script đọc `R2_BUCKET` và `CF_ACCOUNT_ID` từ biến môi trường. Thiếu một object bắt buộc thì bước catalog thất bại thay vì ghi số liệu sai, và lỗi kiểm tra object không bị coi là "routing không tồn tại".
 
 - `Repair Vietnam map catalog`: kiểm kê R2 (`src/inspect_r2.py`) rồi tạo lại catalog, không build lại bản đồ.
-- `Inspect Valhalla routing package`: xác minh object `v1/routing/valhalla-tiles.tar.gz` có tồn tại, kích thước, thời điểm cập nhật, rồi kiểm tra cấu trúc archive bên trong.
+- `Inspect Valhalla routing package`: tải gói routing đã publish và kiểm tra đủ `valhalla_tiles.tar`, `admins.sqlite`, `timezones.sqlite` cùng đường dẫn trong `valhalla.json`, rồi **chạy Valhalla từ chính gói đó** và yêu cầu một hành trình Hà Nội → TP. Hồ Chí Minh. Workflow chỉ xanh khi gói thật sự trả lời được yêu cầu định tuyến, không chỉ khi tệp tồn tại.
 
 Cả hai workflow chỉ đọc dữ liệu bản đồ. Danh sách object và trạng thái routing nằm trong artifact `vietnam-offline-map-inventory` và `vietnam-offline-map-routing-inventory`.
 
