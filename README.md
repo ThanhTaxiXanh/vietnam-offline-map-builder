@@ -60,6 +60,8 @@ Cả hai workflow chỉ đọc dữ liệu bản đồ. Danh sách object và tr
 
 `valhalla.json` trong archive trỏ tới `/data/valhalla` (mặc định, đổi bằng biến `VALHALLA_INSTALL_DIR` khi build). Đây chỉ là đường dẫn dùng lúc kiểm tra; ứng dụng sửa lại bốn đường dẫn `mjolnir` cho khớp thư mục dữ liệu của mình khi giải nén.
 
+Gói PMTiles dùng **schema OpenMapTiles** (Planetiler mặc định), không phải schema protomaps. Metadata của gói toàn quốc liệt kê 16 lớp: `water`, `waterway`, `landcover`, `landuse`, `park`, `building`, `transportation` (đường), `transportation_name` (tên đường, `ref`), `boundary` (ranh giới theo `admin_level`), `place` (tên quốc gia/tỉnh-thành/đô thị), `water_name`, `poi`, `aeroway`, `aerodrome_label`, `mountain_peak`, `housenumber`. Kiểu hiển thị trong `app/index.html` vẽ theo đúng các lớp này.
+
 Gói tỉnh được cắt từ bản đồ toàn quốc theo polygon ADM1 (`pmtiles extract --region`), không theo hình chữ nhật bao quanh. Tile nằm trên đường biên vẫn có thể chứa dữ liệu của tỉnh lân cận, vì PMTiles chọn tile theo polygon nhưng không cắt hình học bên trong từng tile. Dùng routing quốc gia cho hành trình xuyên tỉnh.
 
 Cắt lại 34 gói tỉnh không cần dựng lại bản đồ toàn quốc: sửa `config/provinces-build.trigger`, workflow `Rebuild province packages by polygon` tải bản đồ toàn quốc từ R2, cắt từng tỉnh, chạy `pmtiles verify` và chỉ tải lên khi cả 34 gói hợp lệ. Gói bị coi là cắt sai và dừng lại nếu bounds của gói lệch khung polygon của chính tỉnh đó (quá 0,75°) hoặc gói nhỏ hơn 100 KB.
