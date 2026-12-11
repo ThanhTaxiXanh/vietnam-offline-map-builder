@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b3d2e">
+<title>Bản đồ Việt Nam</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root{--paper:#f7f5f2;--ink:#12211b;--muted:#5f7268;--line:#d8e0d9;--accent:#0b6b4f}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--paper)}
+  #map{position:absolute;inset:0}
+  .bar{position:absolute;left:0;right:0;top:0;display:flex;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:rgba(247,245,242,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);z-index:5}
+  .bar h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.2px}
+  .chip{margin-left:auto;font-size:12px;padding:4px 9px;border-radius:999px;background:#e7efe9;color:var(--accent);white-space:nowrap}
+  .chip.bad{background:#fdecec;color:#a4262c}
+  .sheet{position:absolute;left:0;right:0;bottom:0;max-height:72vh;display:flex;flex-direction:column;background:var(--paper);border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.08);z-index:6;transform:translateY(calc(100% - 46px));transition:transform .22s ease}
+  .sheet.open{transform:translateY(0)}
+  .grab{height:46px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;color:var(--muted);cursor:pointer;background:none;border:0;width:100%;font-size:14px}
+  .grab::before{content:"";width:38px;height:4px;border-radius:2px;background:var(--line);margin-right:6px}
+  .body{overflow:auto;padding:0 14px calc(env(safe-area-inset-bottom) + 14px)}
+  .row{display:flex;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:0}
+  .name{flex:1;min-width:0}
+  .name b{font-weight:600}
+  .meta{font-size:12px;color:var(--muted)}
+  button.act{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:7px 11px;font-size:13px;font-weight:600}
+  button.act.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.act[disabled]{opacity:.45}
+  input[type=password],input[type=text]{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;background:#fff;color:var(--ink)}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:18px 0 6px}
+  .note{font-size:13px;color:var(--muted)}
+  #toast{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 60px);background:rgba(18,33,27,.92);color:#fff;padding:9px 14px;border-radius:10px;font-size:13px;max-width:86vw;z-index:9;display:none}
+  #diagnostics{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="bar">
+  <h1>Bản đồ Việt Nam</h1>
+  <span class="chip" id="chip">chưa kết nối</span>
+</div>
+
+<div class="sheet" id="sheet">
+  <button class="grab" id="grab">Bản đồ &amp; cài đặt</button>
+  <div class="body">
+    <h2>Kết nối</h2>
+    <input type="password" id="token" placeholder="MAP_API_TOKEN của bạn" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="row">
+      <span class="note" style="flex:1">Token chỉ lưu trên máy này, không nằm trong mã nguồn.</span>
+      <button class="act primary" id="connect">Kết nối</button>
+    </div>
+
+    <h2>Bản đồ toàn quốc</h2>
+    <div id="national" class="row"><span class="name"><b>Việt Nam</b><span class="meta">đang tải…</span></span></div>
+
+    <h2>Tỉnh / thành phố</h2>
+    <div class="note" id="storageNote">Chưa có gói nào tải về máy.</div>
+    <div id="provinces"></div>
+
+    <h2>Chẩn đoán</h2>
+    <div id="diagnostics">Chưa có dữ liệu.</div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<script>
+(function () {
+  "use strict";
+  const TOKEN_KEY = "vnmap.token";
+  const DB_NAME = "vnmap";
+  const $ = (id) => document.getElementById(id);
+  const chip = $("chip");
+  const sheet = $("sheet");
+  const diagnostics = $("diagnostics");
+  const notes = [];
+
+  function log(line) {
+    notes.push(line);
+    diagnostics.textContent = notes.slice(-14).join("\n");
+  }
+
+  let toastTimer = 0;
+  function toast(text) {
+    const el = $("toast");
+    el.textContent = text;
+    el.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.style.display = "none"; }, 4000);
+  }
+
+  function token() { return localStorage.getItem(TOKEN_KEY) || ""; }
+
+  // pmtiles đọc tệp bằng fetch. Thêm token cho mọi request cùng origin tới
+  // /objects/ để Worker nhận được Authorization mà không phải sửa thư viện.
+  const rawFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    if (url.indexOf("/objects/") !== -1) {
+      init = init || {};
+      const headers = new Headers(init.headers || {});
+      if (token()) headers.set("authorization", "Bearer " + token());
+      init.headers = headers;
+    }
+    return rawFetch(input, init);
+  };
+
+  function fail(text) {
+    chip.textContent = "lỗi";
+    chip.className = "chip bad";
+    log(text);
+    toast(text);
+  }
+
+  // ---------- IndexedDB cho gói tải về máy ----------
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("packages")) db.createObjectStore("packages", { keyPath: "slug" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  async function stored() {
+    try {
+      const db = await openDB();
+      return await new Promise((resolve, reject) => {
+        const store = db.transaction("packages", "readonly").objectStore("packages");
+        const request = store.getAll();
+        request.onsuccess = () => resolve(request.result || []);
+        request.onerror = () => reject(request.error);
+      });
+    } catch (error) {
+      log("IndexedDB không dùng được: " + error.message);
+      return [];
+    }
+  }
+  async function store(item) {
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("packages", "readwrite");
+      tx.objectStore("packages").put(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function forget(slug) {
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("packages", "readwrite");
+      tx.objectStore("packages").delete(slug);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function readable(bytes) {
+    if (!bytes) return "0 B";
+    if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + " KB";
+    return (bytes / 1024 / 1024).toFixed(1) + " MB";
+  }
+
+  // ---------- Bản đồ ----------
+  const GLYPHS = "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf";
+  let map = null;
+  let protocol = null;
+
+  // Kiểu hiển thị tối thiểu theo schema lớp của protomaps (Planetiler mặc định).
+  function styleFor(url) {
+    return {
+      version: 8,
+      glyphs: GLYPHS,
+      sources: {
+        vn: {
+          type: "vector",
+          url: "pmtiles://" + url,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }
+      },
+      layers: [
+        { id: "paper", type: "background", paint: { "background-color": "#f7f5f2" } },
+        { id: "earth", type: "fill", source: "vn", "source-layer": "earth", paint: { "fill-color": "#f2efe9" } },
+        { id: "water", type: "fill", source: "vn", "source-layer": "water", paint: { "fill-color": "#a9cbe3" } },
+        { id: "landuse", type: "fill", source: "vn", "source-layer": "landuse", paint: { "fill-color": "#e2ecdb", "fill-opacity": .7 } },
+        { id: "natural", type: "fill", source: "vn", "source-layer": "natural", paint: { "fill-color": "#dcebd6", "fill-opacity": .6 } },
+        {
+          id: "roads-casing", type: "line", source: "vn", "source-layer": "roads",
+          filter: ["in", ["get", "kind"], ["literal", ["highway", "major_road"]]],
+          paint: { "line-color": "#d8cfc0", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 1.2, 12, 7] }
+        },
+        {
+          id: "roads", type: "line", source: "vn", "source-layer": "roads",
+          filter: ["in", ["get", "kind"], ["literal", ["highway", "major_road", "medium_road", "minor_road"]]],
+          paint: {
+            "line-color": ["match", ["get", "kind"], "highway", "#d9822b", "major_road", "#e0a145", "#b9b3a6"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.4, 10, 1.6, 16, 6]
+          }
+        },
+        {
+          id: "boundaries", type: "line", source: "vn", "source-layer": "boundaries",
+          paint: { "line-color": "#9a8f7c", "line-width": 1, "line-dasharray": [3, 2], "line-opacity": .8 }
+        },
+        {
+          id: "places", type: "symbol", source: "vn", "source-layer": "places",
+          minzoom: 6,
+          filter: ["in", ["get", "kind"], ["literal", ["locality", "city", "town", "village"]]],
+          layout: {
+            "text-field": ["coalesce", ["get", "name:vi"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 6, 10, 12, 13],
+            "text-anchor": "top", "text-offset": [0, 0.5]
+          },
+          paint: { "text-color": "#24352c", "text-halo-color": "#ffffff", "text-halo-width": 1.2 }
+        }
+      ]
+    };
+  }
+
+  function ensureMap(url) {
+    if (!protocol) {
+      protocol = new pmtiles.Protocol();
+      maplibregl.addProtocol("pmtiles", protocol.tile);
+    }
+    const style = styleFor(url);
+    if (map) {
+      map.setStyle(style, { diff: false });
+      map.jumpTo({ center: [106.3, 16.2], zoom: 5 });
+      return;
+    }
+    map = new maplibregl.Map({
+      container: "map",
+      style: style,
+      center: [106.3, 16.2],
+      zoom: 5,
+      attributionControl: { compact: true }
+    });
+    map.on("error", (event) => {
+      const message = (event && event.error && event.error.message) || "lỗi bản đồ";
+      log("MapLibre: " + message);
+    });
+    map.on("load", () => log("MapLibre: đã tải kiểu hiển thị"));
+  }
+
+  function nationalURL() { return location.origin + "/objects/v1/national/vietnam.pmtiles"; }
+
+  function showOnlineNational() {
+    ensureMap(nationalURL());
+  }
+
+  async function showStored(slug) {
+    const items = await stored();
+    const item = items.find((entry) => entry.slug === slug);
+    if (!item) { toast("Chưa tải gói này về máy"); return; }
+    const file = new File([item.blob], slug + ".pmtiles", { type: "application/octet-stream" });
+    const source = new pmtiles.FileSource(file);
+    const archive = new pmtiles.PMTiles(source);
+    protocol = protocol || new pmtiles.Protocol();
+    if (!map) maplibregl.addProtocol("pmtiles", protocol.tile);
+    protocol.add(archive);
+    ensureMap(slug + ".pmtiles");
+    toast("Đang xem bản đồ offline: " + item.name);
+  }
+
+  // ---------- Dữ liệu ----------
+  let catalog = null;
+
+  async function getJSON(path) {
+    const response = await rawFetch(location.origin + path, {
+      headers: { authorization: "Bearer " + token() }
+    });
+    if (response.status === 401) throw new Error("Token không đúng (401)");
+    if (!response.ok) throw new Error(path + " trả về " + response.status);
+    return response.json();
+  }
+
+  async function connect() {
+    if (!token()) { fail("Chưa nhập token"); return; }
+    chip.textContent = "đang kết nối";
+    chip.className = "chip";
+    try {
+      const health = await (await rawFetch(location.origin + "/health")).json();
+      log("health: " + JSON.stringify(health));
+      catalog = await getJSON("/catalog");
+      if (!catalog || !catalog.national) throw new Error("catalog thiếu thông tin toàn quốc");
+      chip.textContent = "đã kết nối";
+      renderCatalog();
+      showOnlineNational();
+    } catch (error) {
+      fail(error.message);
+    }
+  }
+
+  function renderCatalog() {
+    const national = $("national");
+    national.innerHTML = "";
+    const size = readable(catalog.national.bytes);
+    const tiles = catalog.national.tiles ? " · " + catalog.national.tiles + " tiles" : "";
+    national.innerHTML =
+      '<span class="name"><b>Việt Nam</b><span class="meta">' + size + tiles + "</span></span>" +
+      '<button class="act primary" id="showNational">Xem</button>' +
+      '<button class="act" id="downloadNational">Tải</button>' +
+      '<button class="act" id="deleteNational">Xóa</button>';
+    $("showNational").onclick = showOnlineNational;
+    $("downloadNational").onclick = () => download("national", "Việt Nam", catalog.national);
+    $("deleteNational").onclick = () => remove("national");
+
+    const holder = $("provinces");
+    holder.innerHTML = "";
+    const list = catalog.provinces || [];
+    list.forEach((province) => {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML =
+        '<span class="name"><b>' + province.name + "</b>" +
+        '<span class="meta">' + readable(province.bytes) + " · " + province.slug + "</span></span>" +
+        '<button class="act" data-show="' + province.slug + '">Xem</button>' +
+        '<button class="act" data-get="' + province.slug + '">Tải</button>' +
+        '<button class="act" data-del="' + province.slug + '">Xóa</button>';
+      holder.appendChild(row);
+    });
+    holder.querySelectorAll("[data-show]").forEach((button) => {
+      button.onclick = () => showStored(button.dataset.show);
+    });
+    holder.querySelectorAll("[data-get]").forEach((button) => {
+      const province = list.find((entry) => entry.slug === button.dataset.get);
+      button.onclick = () => download(province.slug, province.name, province);
+    });
+    holder.querySelectorAll("[data-del]").forEach((button) => {
+      button.onclick = () => remove(button.dataset.del);
+    });
+    refreshStorage();
+  }
+
+  async function refreshStorage() {
+    const items = await stored();
+    const total = items.reduce((sum, item) => sum + (item.blob ? item.blob.size : 0), 0);
+    $("storageNote").textContent = items.length
+      ? "Đã tải " + items.length + " gói, dùng " + readable(total) + "."
+      : "Chưa có gói nào tải về máy.";
+  }
+
+  async function download(slug, name, descriptor) {
+    if (!token()) { fail("Chưa nhập token"); return; }
+    const key = descriptor.file || ("v1/provinces/" + slug + "/" + slug + ".pmtiles");
+    toast("Đang tải " + name + "…");
+    log("Tải " + key);
+    try {
+      const response = await rawFetch(location.origin + "/objects/" + key, {
+        headers: { authorization: "Bearer " + token() }
+      });
+      if (!response.ok) throw new Error("tải thất bại: " + response.status);
+      const blob = await response.blob();
+      await store({ slug: slug, name: name, key: key, blob: blob, savedAt: Date.now() });
+      log("Đã lưu " + slug + " " + readable(blob.size));
+      toast("Đã tải " + name + " (" + readable(blob.size) + ")");
+      await refreshStorage();
+    } catch (error) {
+      fail(error.message);
+    }
+  }
+
+  async function remove(slug) {
+    try {
+      await forget(slug);
+      toast("Đã xóa gói " + slug);
+      await refreshStorage();
+    } catch (error) {
+      fail(error.message);
+    }
+  }
+
+  // ---------- Giao diện ----------
+  $("grab").onclick = () => sheet.classList.toggle("open");
+  $("connect").onclick = () => {
+    const value = $("token").value.trim();
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    connect();
+  };
+  $("token").value = token();
+
+  log("Ứng dụng đã mở tại " + location.origin);
+  if (token()) connect();
+  else { chip.textContent = "chưa có token"; showOnlineNational(); }
+})();
+</script>
+</body>
+</html>

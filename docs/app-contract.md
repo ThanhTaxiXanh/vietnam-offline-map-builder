@@ -82,3 +82,16 @@ Ví dụ vài gói để đối chiếu khi ứng dụng tải về:
 
 Gói tỉnh cắt theo polygon nên nhỏ hơn bản theo bounding box trước đây; dùng
 `sha256` trong báo cáo làm căn cứ kiểm tra sau khi tải, không dùng kích thước cũ.
+
+
+## Trang ứng dụng
+
+Worker phục vụ `app/index.html` tại `/` và `/index.html`. Trang này công khai vì chỉ là
+giao diện; mọi dữ liệu vẫn cần token.
+
+`/objects/<key>` trả `206` kèm `content-range` khi có `Range`, nên PMTiles chỉ tải phần
+cần xem thay vì cả tệp. `/catalog` và `/objects/` vẫn yêu cầu `Authorization: Bearer`.
+
+Trong trình duyệt, pmtiles đọc tệp bằng `fetch`; trang thêm header Authorization cho
+mọi request cùng origin tới `/objects/`, nên không phải sửa thư viện và token không
+xuất hiện trong URL hay log.

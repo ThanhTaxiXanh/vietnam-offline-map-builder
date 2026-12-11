@@ -23,7 +23,13 @@ Build toàn bộ cũng chạy được theo cách đó: tạo hoặc sửa `conf
 
 ## Ứng dụng
 
-Ứng dụng sẽ được build sau khi bản đồ qua xác minh. Ứng dụng chạy **online** mặc định; tải bản đồ về máy là tùy chọn trong Cài đặt (chọn tỉnh/thành hoặc toàn quốc), có hiển thị dung lượng và xóa gói khi không dùng.
+Ứng dụng là một trang tĩnh `app/index.html`, do chính Worker phục vụ tại `/` nên cùng origin với API (không cần CORS, không cần thêm dịch vụ). `config/app-publish.trigger` tải trang lên R2 ở khóa `app/index.html`.
+
+- **Online mặc định**: xem bản đồ toàn quốc qua PMTiles, Worker trả range request nên trình duyệt chỉ tải phần cần xem.
+- **Token**: nhập một lần trong trang, lưu trong localStorage của máy. Không có token trong mã nguồn, không commit.
+- **Offline là tùy chọn**: tải gói tỉnh/thành vào IndexedDB của trình duyệt, hiện dung lượng từng gói và tổng, xóa gói khi không dùng, xem lại khi mất mạng.
+
+Cần **một lần cập nhật Worker**: dán `cloudflare/worker.js` vào Cloudflare Dashboard → Worker `vietnam-offline-map-api` → Deploy. Bản đang chạy chưa có route `/` và chưa hỗ trợ range request, nên ứng dụng chỉ mở được sau bước này. Không cần đổi Secret hay quyền bucket.
 
 Vì chưa có thư mục cài đặt cố định, ứng dụng tự sửa bốn đường dẫn `mjolnir` trong `valhalla.json` sau khi giải nén gói routing về thư mục dữ liệu của ứng dụng; repo không phụ thuộc một đường dẫn cố định trên thiết bị.
 
