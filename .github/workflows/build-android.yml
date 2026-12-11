@@ -8,6 +8,8 @@ on:
     paths:
       - "config/android-build.trigger"
       - "mobile/**"
+      # Trang bản đồ được đóng vào APK, nên sửa trang phải build lại APK.
+      - "app/index.html"
       - ".github/workflows/build-android.yml"
   workflow_dispatch:
 permissions:
