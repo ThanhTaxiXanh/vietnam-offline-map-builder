@@ -1,5 +1,9 @@
 name: Build Vietnam offline maps
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build.yml"
   workflow_dispatch:
     inputs:
       build_scope:
