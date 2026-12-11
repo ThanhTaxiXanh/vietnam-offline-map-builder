@@ -59,11 +59,14 @@ jobs:
       - name: Build national and province PMTiles
         env:
           SCOPE: ${{ inputs.build_scope }}
-          BOUNDARIES_URL: ${{ vars.ADMIN_BOUNDARIES_URL }}
+          BOUNDARIES_OBJECT: source/vnm_admin_boundaries.geojson.zip
         run: |
           if [ "$SCOPE" = "all" ]; then
-            test -n "$BOUNDARIES_URL" || (echo "Set ADMIN_BOUNDARIES_URL first"; exit 1)
-            python src/build_maps.py --scope all --boundaries "$BOUNDARIES_URL"
+            ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+            mkdir -p build
+            aws --endpoint-url "$ENDPOINT" s3 cp "s3://${R2_BUCKET}/${BOUNDARIES_OBJECT}" build/boundaries.zip
+            test -s build/boundaries.zip || (echo "Boundary ZIP missing or empty in R2: ${BOUNDARIES_OBJECT}"; exit 1)
+            python src/build_maps.py --scope all --boundaries build/boundaries.zip
           else
             python src/build_maps.py --scope national
           fi
