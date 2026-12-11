@@ -1,0 +1,36 @@
+name: Inspect map layers
+# Chạy bằng cách sửa config/layers-inspect.trigger (hoặc workflow_dispatch).
+# Chỉ đọc đầu tệp và metadata của gói PMTiles toàn quốc: hai range request nhỏ.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "config/layers-inspect.trigger"
+      - "src/layers_report.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vietnam-offline-map-layers
+  cancel-in-progress: false
+jobs:
+  inspect-layers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      R2_BUCKET: vietnam-offline-maps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y awscli
+      - name: Print layers and fields
+        run: |
+          set -euo pipefail
+          test -n "$AWS_ACCESS_KEY_ID" || (echo "Missing R2_ACCESS_KEY_ID"; exit 1)
+          python3 src/layers_report.py
