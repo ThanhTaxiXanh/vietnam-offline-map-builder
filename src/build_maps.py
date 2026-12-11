@@ -18,7 +18,7 @@ def load_features(source):
 def norm(s): return "".join(c.lower() for c in s if c.isalnum())
 def fname(f):
  p=f.get("properties") or {}
- for k in ("name","NAME_1","shapeName","admin1Name","ten_tinh","TenTinh","province"):
+ for k in ("adm1_name","name","NAME_1","shapeName","admin1Name","ten_tinh","TenTinh","province"):
   if p.get(k): return str(p[k]).strip()
  return ""
 def walk(c,b):
@@ -37,8 +37,14 @@ def main():
  if x.scope=="all":
   if not x.boundaries:raise RuntimeError("Thiếu URL ranh giới ADM1")
   fs=load_features(x.boundaries)
-  if len(fs)!=34:raise RuntimeError(f"Cần đúng 34 feature, nhận {len(fs)}")
+  # OCHA COD-AB archive also contains two level-0 island features.
+  # Keep only the 34 level-1 province/city features.
+  fs=[f for f in fs if str((f.get("properties") or {}).get("level",""))=="1"
+      or str((f.get("properties") or {}).get("adm1_pcode","")).startswith("VNM.")]
+  if len(fs)!=34:raise RuntimeError(f"Cần đúng 34 feature cấp tỉnh (level 1), nhận {len(fs)}")
   by={norm(fname(f)):f for f in fs if fname(f)}
+  # OCHA uses 'TP. Hồ Chí Minh'; repository config uses the full official name.
+  by[norm("Thành phố Hồ Chí Minh")]=by.get(norm("TP. Hồ Chí Minh"),by.get(norm("Hồ Chí Minh")))
   cfg=json.loads((ROOT/"config/provinces.json").read_text(encoding="utf-8"))
   for it in cfg:
    f=by.get(norm(it["name"]))
