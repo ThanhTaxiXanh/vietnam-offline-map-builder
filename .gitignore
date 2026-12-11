@@ -1,0 +1,5 @@
+build/
+*.pbf
+*.pmtiles
+*.tar.gz
+.env
