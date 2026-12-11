@@ -68,8 +68,8 @@ thể dùng sau khi có dịch vụ phù hợp.
 
 `Verify Vietnam map packages` chạy `pmtiles verify` trên từng gói tải từ R2 và ghi
 `v1/report/map-verification.json`. Lần chạy ngày 11/12/2026: **35/35 gói hợp lệ**,
-vector `mvt`, zoom 0–14, tổng 812.965.803 B (toàn quốc 331.310.267 B + 34 gói tỉnh
-khoảng 481,6 MB; gói tỉnh đã giảm khoảng 26% sau khi cắt theo polygon ADM1).
+vector `mvt`, zoom 0–14, tổng 715.255.510 B (toàn quốc 331.310.267 B + 34 gói tỉnh
+383.945.243 B; gói tỉnh đã giảm khoảng 41% so với bản cắt theo bounding box).
 
 Ví dụ vài gói để đối chiếu khi ứng dụng tải về:
 
