@@ -1,6 +1,6 @@
 # Vietnam Offline Map Builder
 
-Tạo PMTiles toàn quốc, 34 gói tỉnh/thành theo bounding box và một bộ định tuyến Valhalla toàn quốc. GitHub Actions làm máy build; Cloudflare R2 lưu dữ liệu riêng tư.
+Tạo PMTiles toàn quốc, 34 gói tỉnh/thành cắt theo polygon ADM1 và một bộ định tuyến Valhalla toàn quốc. GitHub Actions làm máy build; Cloudflare R2 lưu dữ liệu riêng tư.
 
 ## Thiết lập
 Cloudflare bucket đã tạo: `vietnam-offline-maps` (APAC, private; r2.dev tắt).
@@ -44,7 +44,9 @@ Cả hai workflow chỉ đọc dữ liệu bản đồ. Danh sách object và tr
 
 `valhalla.json` trong archive trỏ tới `/data/valhalla` (mặc định, đổi bằng biến `VALHALLA_INSTALL_DIR` khi build). Đây chỉ là đường dẫn dùng lúc kiểm tra; ứng dụng sửa lại bốn đường dẫn `mjolnir` cho khớp thư mục dữ liệu của mình khi giải nén.
 
-Gói tỉnh dùng bounding box, không clip polygon chính xác; có thể chứa dữ liệu vùng lân cận. Dùng routing quốc gia cho hành trình xuyên tỉnh.
+Gói tỉnh được cắt từ bản đồ toàn quốc theo polygon ADM1 (`pmtiles extract --region`), không theo hình chữ nhật bao quanh. Tile nằm trên đường biên vẫn có thể chứa dữ liệu của tỉnh lân cận, vì PMTiles chọn tile theo polygon nhưng không cắt hình học bên trong từng tile. Dùng routing quốc gia cho hành trình xuyên tỉnh.
+
+Cắt lại 34 gói tỉnh không cần dựng lại bản đồ toàn quốc: sửa `config/provinces-build.trigger`, workflow `Rebuild province packages by polygon` tải bản đồ toàn quốc từ R2, cắt từng tỉnh, chạy `pmtiles verify` và chỉ tải lên khi cả 34 gói hợp lệ (gói mới nhỏ hơn một nửa gói đang có bị coi là cắt sai và dừng lại).
 
 ## Giới hạn và giấy phép
 Runner tiêu chuẩn có giới hạn RAM/ổ đĩa/thời gian; build toàn quốc có thể vượt giới hạn. 10 GB R2 Free không đảm bảo chứa hết dữ liệu. Workflow không tự xóa dữ liệu cũ hoặc nâng cấp dịch vụ trả phí. Chạy thử và xem báo cáo trước khi build toàn bộ.

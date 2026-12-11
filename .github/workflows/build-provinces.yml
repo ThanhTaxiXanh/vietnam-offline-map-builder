@@ -1,0 +1,83 @@
+name: Rebuild province packages by polygon
+# Chạy bằng cách sửa config/provinces-build.trigger (hoặc workflow_dispatch).
+# Cắt lại 34 gói tỉnh/thành từ bản đồ toàn quốc đã có trên R2, theo polygon
+# ADM1 thay vì bounding box. Không dựng lại bản đồ toàn quốc.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "config/provinces-build.trigger"
+      - "src/build_maps.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vietnam-offline-map-provinces
+  cancel-in-progress: false
+jobs:
+  build-provinces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      R2_BUCKET: vietnam-offline-maps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AWS CLI and pmtiles
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y awscli
+          curl -fL https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz -o /tmp/pmtiles.tgz
+          tar -xzf /tmp/pmtiles.tgz -C /tmp
+          sudo install /tmp/pmtiles /usr/local/bin/pmtiles
+          pmtiles version
+      - name: Validate credentials
+        run: |
+          test -n "$AWS_ACCESS_KEY_ID" || (echo "Missing R2_ACCESS_KEY_ID"; exit 1)
+          test -n "$AWS_SECRET_ACCESS_KEY" || (echo "Missing R2_SECRET_ACCESS_KEY"; exit 1)
+          test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID"; exit 1)
+          df -h
+      # download national + boundaries, cut each province by its ADM1 polygon,
+      # and refuse a package that is less than half the size of the one in R2.
+      - name: Cut 34 province packages by polygon
+        run: |
+          set -euo pipefail
+          python src/build_maps.py --scope provinces
+      # a package only replaces the published one after pmtiles verify passes.
+      - name: Verify every new package before upload
+        run: |
+          set -euo pipefail
+          FAILED=0
+          for file in build/provinces/*/*.pmtiles; do
+            if pmtiles verify "$file" > /dev/null; then
+              SIZE=$(stat -c%s "$file")
+              echo "OK $file bytes=$SIZE"
+            else
+              echo "FAIL $file"
+              FAILED=1
+            fi
+          done
+          test "$FAILED" -eq 0 || (echo "Có gói tỉnh không hợp lệ; không tải lên"; exit 1)
+      - name: Upload province packages
+        run: |
+          set -euo pipefail
+          ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws --endpoint-url "$ENDPOINT" s3 cp build/provinces/ "s3://${R2_BUCKET}/v1/provinces/" --recursive
+      - name: Publish catalog from verified R2 objects
+        run: |
+          set -euo pipefail
+          python src/build_catalog.py --out build/catalog.json --report build/build-report.json
+          ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws --endpoint-url "$ENDPOINT" s3 cp build/catalog.json "s3://${R2_BUCKET}/catalog.json" --content-type application/json
+          aws --endpoint-url "$ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key catalog.json --query "[ContentLength,LastModified]" --output text
+      - name: Upload build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vietnam-offline-map-provinces-report
+          path: build/build-report.json
+          if-no-files-found: ignore
+          retention-days: 30
