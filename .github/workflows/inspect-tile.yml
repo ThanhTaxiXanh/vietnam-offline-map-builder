@@ -1,0 +1,40 @@
+name: Inspect map tiles
+# Chạy bằng cách sửa config/tile-inspect.trigger (hoặc workflow_dispatch).
+# Lấy vài tile thật từ gói toàn quốc và in lớp, class, tên có trong tile.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "config/tile-inspect.trigger"
+      - "src/tile_report.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vietnam-offline-map-tiles
+  cancel-in-progress: false
+jobs:
+  inspect-tiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      R2_BUCKET: vietnam-offline-maps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AWS CLI, pmtiles and the tile decoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y awscli
+          curl -fL https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz -o /tmp/pmtiles.tgz
+          tar -xzf /tmp/pmtiles.tgz -C /tmp
+          sudo install /tmp/pmtiles /usr/local/bin/pmtiles
+          pip install --quiet mapbox-vector-tile
+      - name: Print layers, classes and names in real tiles
+        run: |
+          set -euo pipefail
+          test -n "$AWS_ACCESS_KEY_ID" || (echo "Missing R2_ACCESS_KEY_ID"; exit 1)
+          python3 src/tile_report.py
