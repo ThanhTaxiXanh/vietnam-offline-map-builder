@@ -58,7 +58,7 @@ jobs:
           ls -lh build/vietnam-latest.osm.pbf
       - name: Build national and province PMTiles
         env:
-          SCOPE: ${{ inputs.build_scope }}
+          SCOPE: ${{ inputs.build_scope || 'all' }}
           BOUNDARIES_OBJECT: source/vnm_admin_boundaries.geojson.zip
         run: |
           if [ "$SCOPE" = "all" ]; then
