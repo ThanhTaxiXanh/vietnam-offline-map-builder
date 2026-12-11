@@ -11,7 +11,7 @@ Variable: `ADMIN_BOUNDARIES_URL` — URL GeoJSON hoặc ZIP gồm đúng 34 poly
 Tạo R2 S3 credentials chỉ có quyền object read/write trên bucket này. Không commit credentials, không bật public bucket/r2.dev.
 
 ## Chạy
-Actions → Build Vietnam offline maps → Run workflow. Chạy `national` trước, sau đó `all`. Có thể bật `include_routing` để tạo một gói routing toàn quốc. Chạy do push chỉ làm mới catalog: không tải PBF, không build lại bản đồ.
+Actions → Build Vietnam offline maps → Run workflow. Chạy `national` trước, sau đó `all`. `routing` chỉ dựng lại bộ định tuyến, không dựng lại bản đồ. Chạy do push chỉ làm mới catalog: không tải PBF, không build lại bản đồ.
 
 ## Kiểm tra và sửa catalog
 
@@ -25,8 +25,10 @@ Cả hai workflow chỉ đọc dữ liệu bản đồ. Danh sách object và tr
 ## Đầu ra
 - `v1/national/vietnam.pmtiles`
 - `v1/provinces/<slug>/<slug>.pmtiles`
-- `v1/routing/valhalla-tiles.tar.gz`
+- `v1/routing/valhalla-tiles.tar.gz` — gồm `valhalla.json`, `valhalla_tiles/` (tiles, `admins.sqlite`, `timezones.sqlite`) và `valhalla_tiles.tar` cho Valhalla nạp nhanh.
 - `catalog.json`
+
+`valhalla.json` trong archive trỏ tới `/data/valhalla` (mặc định, đổi bằng biến `VALHALLA_INSTALL_DIR` khi build). Thiết bị giải nén archive vào đúng thư mục đó, hoặc sửa bốn đường dẫn `mjolnir` cho khớp chỗ giải nén.
 
 Gói tỉnh dùng bounding box, không clip polygon chính xác; có thể chứa dữ liệu vùng lân cận. Dùng routing quốc gia cho hành trình xuyên tỉnh.
 

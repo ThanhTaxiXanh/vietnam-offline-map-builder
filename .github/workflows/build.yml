@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
     inputs:
       build_scope:
-        description: catalog = chỉ làm mới catalog; national = thử trước; all = toàn quốc + 34 tỉnh/thành
+        description: catalog = chỉ làm mới catalog; national = bản đồ toàn quốc; routing = chỉ bộ định tuyến; all = toàn bộ
         required: true
         type: choice
-        options: [catalog, national, all]
+        options: [catalog, national, routing, all]
         default: national
       include_routing:
         description: Tạo một bộ định tuyến Valhalla toàn quốc
@@ -58,7 +58,7 @@ jobs:
           test "$(stat -c%s build/vietnam-latest.osm.pbf)" -gt 100000000 || (echo "Downloaded PBF is unexpectedly small; refusing to build"; exit 1)
           ls -lh build/vietnam-latest.osm.pbf
       - name: Build national and province PMTiles
-        if: inputs.build_scope != 'catalog'
+        if: inputs.build_scope == 'national' || inputs.build_scope == 'all'
         env:
           BOUNDARIES_OBJECT: source/vnm_admin_boundaries.geojson.zip
         run: |
@@ -72,35 +72,35 @@ jobs:
             python src/build_maps.py --scope national
           fi
       - name: Build nationwide routing archive
-        if: inputs.build_scope != 'catalog' && inputs.include_routing
+        if: inputs.build_scope != 'catalog' && (inputs.build_scope == 'routing' || inputs.build_scope == 'all' || inputs.include_routing)
         run: bash src/build_routing.sh build/vietnam-latest.osm.pbf
       - name: Upload to private R2
         run: |
           set -euo pipefail
           ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          if [ "$BUILD_SCOPE" != "catalog" ]; then
+          if [ "$BUILD_SCOPE" = "national" ] || [ "$BUILD_SCOPE" = "all" ]; then
             aws --endpoint-url "$ENDPOINT" s3 cp build/vietnam.pmtiles "s3://${R2_BUCKET}/v1/national/vietnam.pmtiles"
             if [ -d build/provinces ]; then
               aws --endpoint-url "$ENDPOINT" s3 cp build/provinces/ "s3://${R2_BUCKET}/v1/provinces/" --recursive
             fi
-            # Valhalla archive is 423 MiB: use single PutObject (R2 supports up to 5 GiB)
-            # to avoid the multipart InvalidPart failure observed in Actions #8.
-            if [ -s build/routing/valhalla-tiles.tar.gz ]; then
-              for attempt in 1 2 3; do
-                if aws --endpoint-url "$ENDPOINT" s3api put-object \
-                  --bucket "$R2_BUCKET" \
-                  --key "v1/routing/valhalla-tiles.tar.gz" \
-                  --body build/routing/valhalla-tiles.tar.gz \
-                  --content-type application/gzip; then
-                  break
-                fi
-                if [ "$attempt" -eq 3 ]; then exit 1; fi
-                sleep $((attempt * 10))
-              done
-              LOCAL_SIZE=$(stat -c%s build/routing/valhalla-tiles.tar.gz)
-              REMOTE_SIZE=$(aws --endpoint-url "$ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key "v1/routing/valhalla-tiles.tar.gz" --query ContentLength --output text)
-              test "$LOCAL_SIZE" = "$REMOTE_SIZE" || (echo "Routing object size mismatch"; exit 1)
-            fi
+          fi
+          # Valhalla archive is 423 MiB: use single PutObject (R2 supports up to 5 GiB)
+          # to avoid the multipart InvalidPart failure observed in Actions #8.
+          if [ -s build/routing/valhalla-tiles.tar.gz ]; then
+            for attempt in 1 2 3; do
+              if aws --endpoint-url "$ENDPOINT" s3api put-object \
+                --bucket "$R2_BUCKET" \
+                --key "v1/routing/valhalla-tiles.tar.gz" \
+                --body build/routing/valhalla-tiles.tar.gz \
+                --content-type application/gzip; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+              sleep $((attempt * 10))
+            done
+            LOCAL_SIZE=$(stat -c%s build/routing/valhalla-tiles.tar.gz)
+            REMOTE_SIZE=$(aws --endpoint-url "$ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key "v1/routing/valhalla-tiles.tar.gz" --query ContentLength --output text)
+            test "$LOCAL_SIZE" = "$REMOTE_SIZE" || (echo "Routing object size mismatch"; exit 1)
           fi
       # Catalog chỉ được tạo từ object đã kiểm tra trên R2 bằng head-object.
       # Không dựng lại chuỗi buộc hay ${R2_BUCKET} tại đây: src/build_catalog.py
