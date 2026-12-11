@@ -1,13 +1,11 @@
 name: Build Vietnam offline maps
+# Chỉ chạy khi dispatch: sửa workflow không được kéo theo build lại hơn 1,3 GiB.
+# Làm mới catalog dùng workflow "Repair Vietnam map catalog".
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/build.yml"
   workflow_dispatch:
     inputs:
       build_scope:
-        description: national = thử trước; all = toàn quốc + 34 tỉnh/thành
+        description: catalog = chỉ làm mới catalog; national = thử trước; all = toàn quốc + 34 tỉnh/thành
         required: true
         type: choice
         options: [catalog, national, all]
@@ -32,6 +30,8 @@ jobs:
       AWS_DEFAULT_REGION: auto
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       R2_BUCKET: vietnam-offline-maps
+      # Catalog luôn được làm mới từ object thật trên R2, kể cả khi chỉ chạy catalog.
+      BUILD_SCOPE: ${{ inputs.build_scope || 'all' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
@@ -48,7 +48,7 @@ jobs:
           test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID"; exit 1)
           df -h
       - name: Download Vietnam OSM extract
-        if: ${{ inputs.build_scope != 'catalog' }}
+        if: inputs.build_scope != 'catalog'
         run: |
           mkdir -p build
           OSM_URL="${{ vars.OSM_PBF_URL }}"
@@ -58,12 +58,11 @@ jobs:
           test "$(stat -c%s build/vietnam-latest.osm.pbf)" -gt 100000000 || (echo "Downloaded PBF is unexpectedly small; refusing to build"; exit 1)
           ls -lh build/vietnam-latest.osm.pbf
       - name: Build national and province PMTiles
-        if: ${{ inputs.build_scope != 'catalog' }}
+        if: inputs.build_scope != 'catalog'
         env:
-          SCOPE: ${{ inputs.build_scope || 'all' }}
           BOUNDARIES_OBJECT: source/vnm_admin_boundaries.geojson.zip
         run: |
-          if [ "$SCOPE" = "all" ]; then
+          if [ "$BUILD_SCOPE" = "all" ]; then
             ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
             mkdir -p build
             aws --endpoint-url "$ENDPOINT" s3 cp "s3://${R2_BUCKET}/${BOUNDARIES_OBJECT}" build/boundaries.zip
@@ -73,15 +72,13 @@ jobs:
             python src/build_maps.py --scope national
           fi
       - name: Build nationwide routing archive
-        if: ${{ inputs.build_scope != 'catalog' && (inputs.include_routing || github.event_name == 'push') }}
+        if: inputs.build_scope != 'catalog' && inputs.include_routing
         run: bash src/build_routing.sh build/vietnam-latest.osm.pbf
       - name: Upload to private R2
-        env:
-          SCOPE: ${{ inputs.build_scope || 'all' }}
         run: |
           set -euo pipefail
           ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          if [ "$SCOPE" != "catalog" ]; then
+          if [ "$BUILD_SCOPE" != "catalog" ]; then
             aws --endpoint-url "$ENDPOINT" s3 cp build/vietnam.pmtiles "s3://${R2_BUCKET}/v1/national/vietnam.pmtiles"
             if [ -d build/provinces ]; then
               aws --endpoint-url "$ENDPOINT" s3 cp build/provinces/ "s3://${R2_BUCKET}/v1/provinces/" --recursive
@@ -105,68 +102,18 @@ jobs:
               test "$LOCAL_SIZE" = "$REMOTE_SIZE" || (echo "Routing object size mismatch"; exit 1)
             fi
           fi
-          python - <<'PY'
-          import json,pathlib,datetime,subprocess
-          scope="${{ inputs.build_scope || 'all' }}"
-          endpoint="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          bucket="${R2_BUCKET}"
-          def head(key):
-              out=subprocess.check_output([
-                  "aws","--endpoint-url",endpoint,"s3api","head-object",
-                  "--bucket",bucket,"--key",key,"--query","ContentLength","--output","text"
-              ],text=True).strip()
-              return int(out)
-          if scope == "catalog":
-              cfg=json.loads(pathlib.Path("config/provinces.json").read_text(encoding="utf-8"))
-              national_key="v1/national/vietnam.pmtiles"
-              d={
-                  "schema_version":2,
-                  "source":"Geofabrik / OpenStreetMap",
-                  "bucket":bucket,
-                  "access":"private",
-                  "national":{"file":national_key,"bytes":head(national_key)},
-                  "provinces":[],
-                  "routing":None,
-                  "routing_uploaded":False
-              }
-              for p in cfg:
-                  slug=p["slug"]
-                  key=f"v1/provinces/{slug}/{slug}.pmtiles"
-                  d["provinces"].append({"slug":slug,"name":p["name"],"file":key,"bytes":head(key)})
-              try:
-                  key="v1/routing/valhalla-tiles.tar.gz"
-                  d["routing"]={"file":key,"format":"valhalla","archive":"tar.gz","bytes":head(key),"uploaded":True}
-                  d["routing_uploaded"]=True
-              except subprocess.CalledProcessError:
-                  pass
-          else:
-              p=pathlib.Path("build/build-report.json")
-              d=json.loads(p.read_text(encoding="utf-8"))
-              d["schema_version"]=2
-              national=d.get("national") or {}
-              national["file"]="v1/national/vietnam.pmtiles"
-              d["national"]=national
-              for province in d.get("provinces",[]):
-                  slug=province["slug"]
-                  province["file"]=f"v1/provinces/{slug}/{slug}.pmtiles"
-              d["routing_uploaded"]=False
-              d["routing"]=None
-              try:
-                  key="v1/routing/valhalla-tiles.tar.gz"
-                  d["routing"]={"file":key,"format":"valhalla","archive":"tar.gz","bytes":head(key),"uploaded":True}
-                  d["routing_uploaded"]=True
-              except subprocess.CalledProcessError:
-                  pass
-          d["built_at_utc"]=datetime.datetime.now(datetime.timezone.utc).isoformat()
-          d["bucket"]=bucket
-          d["access"]="private"
-          assert d["national"]["bytes"]>0
-          assert len(d["provinces"])==34
-          assert all(p["bytes"]>0 and p.get("file") for p in d["provinces"])
-          pathlib.Path("build").mkdir(exist_ok=True)
-          pathlib.Path("build/catalog.json").write_text(json.dumps(d,ensure_ascii=False,indent=2),encoding="utf-8")
-          PY
+      # Catalog chỉ được tạo từ object đã kiểm tra trên R2 bằng head-object.
+      # Không dựng lại chuỗi buộc hay ${R2_BUCKET} tại đây: src/build_catalog.py
+      # đọc R2_BUCKET và CF_ACCOUNT_ID từ biến môi trường của job.
+      - name: Publish catalog from verified R2 objects
+        run: |
+          set -euo pipefail
+          REPORT=()
+          if [ -s build/build-report.json ]; then REPORT=(--report build/build-report.json); fi
+          python src/build_catalog.py --out build/catalog.json "${REPORT[@]}"
+          ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
           aws --endpoint-url "$ENDPOINT" s3 cp build/catalog.json "s3://${R2_BUCKET}/catalog.json" --content-type application/json
+          aws --endpoint-url "$ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key catalog.json --query "[ContentLength,LastModified]" --output text
       - name: Upload build report
         if: always()
         uses: actions/upload-artifact@v4
