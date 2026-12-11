@@ -1,0 +1,138 @@
+[
+  {
+    "slug": "tuyen-quang",
+    "name": "Tuyên Quang"
+  },
+  {
+    "slug": "cao-bang",
+    "name": "Cao Bằng"
+  },
+  {
+    "slug": "thai-nguyen",
+    "name": "Thái Nguyên"
+  },
+  {
+    "slug": "lang-son",
+    "name": "Lạng Sơn"
+  },
+  {
+    "slug": "quang-ninh",
+    "name": "Quảng Ninh"
+  },
+  {
+    "slug": "lao-cai",
+    "name": "Lào Cai"
+  },
+  {
+    "slug": "lai-chau",
+    "name": "Lai Châu"
+  },
+  {
+    "slug": "dien-bien",
+    "name": "Điện Biên"
+  },
+  {
+    "slug": "son-la",
+    "name": "Sơn La"
+  },
+  {
+    "slug": "phu-tho",
+    "name": "Phú Thọ"
+  },
+  {
+    "slug": "bac-ninh",
+    "name": "Bắc Ninh"
+  },
+  {
+    "slug": "hung-yen",
+    "name": "Hưng Yên"
+  },
+  {
+    "slug": "ninh-binh",
+    "name": "Ninh Bình"
+  },
+  {
+    "slug": "thanh-hoa",
+    "name": "Thanh Hóa"
+  },
+  {
+    "slug": "nghe-an",
+    "name": "Nghệ An"
+  },
+  {
+    "slug": "ha-tinh",
+    "name": "Hà Tĩnh"
+  },
+  {
+    "slug": "quang-tri",
+    "name": "Quảng Trị"
+  },
+  {
+    "slug": "quang-ngai",
+    "name": "Quảng Ngãi"
+  },
+  {
+    "slug": "gia-lai",
+    "name": "Gia Lai"
+  },
+  {
+    "slug": "dak-lak",
+    "name": "Đắk Lắk"
+  },
+  {
+    "slug": "khanh-hoa",
+    "name": "Khánh Hòa"
+  },
+  {
+    "slug": "lam-dong",
+    "name": "Lâm Đồng"
+  },
+  {
+    "slug": "dong-nai",
+    "name": "Đồng Nai"
+  },
+  {
+    "slug": "tay-ninh",
+    "name": "Tây Ninh"
+  },
+  {
+    "slug": "dong-thap",
+    "name": "Đồng Tháp"
+  },
+  {
+    "slug": "vinh-long",
+    "name": "Vĩnh Long"
+  },
+  {
+    "slug": "an-giang",
+    "name": "An Giang"
+  },
+  {
+    "slug": "ca-mau",
+    "name": "Cà Mau"
+  },
+  {
+    "slug": "ha-noi",
+    "name": "Hà Nội"
+  },
+  {
+    "slug": "hai-phong",
+    "name": "Hải Phòng"
+  },
+  {
+    "slug": "hue",
+    "name": "Huế"
+  },
+  {
+    "slug": "da-nang",
+    "name": "Đà Nẵng"
+  },
+  {
+    "slug": "ho-chi-minh",
+    "name": "Thành phố Hồ Chí Minh"
+  },
+  {
+    "slug": "can-tho",
+    "name": "Cần Thơ"
+  }
+]
