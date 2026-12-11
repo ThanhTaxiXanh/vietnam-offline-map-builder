@@ -5,6 +5,7 @@ zoom nào, thay vì đoán rồi sửa kiểu hiển thị sai. Chỉ đọc.
 """
 import argparse
 import collections
+import gzip
 import math
 import pathlib
 import subprocess
@@ -78,6 +79,9 @@ def main():
             print(f"TILE zoom={zoom} x={x} y={y} EMPTY {error}")
             continue
         print(f"TILE zoom={zoom} x={x} y={y} bytes={len(data)}")
+        if data[0] == 0x1F and data[1] == 0x8B:
+            # Tile trong gói nén gzip; giải nén trước khi đọc.
+            data = gzip.decompress(data)
         try:
             report(data)
         except Exception as exception:  # noqa: BLE001 - in lỗi để đọc trong log
