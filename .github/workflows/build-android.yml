@@ -36,6 +36,12 @@ jobs:
           set -euo pipefail
           flutter create --platforms=android --org com.thanhtaxixanh --project-name vietnam_map /tmp/scaffold
           cp -r /tmp/scaffold/android mobile/android
+      - name: Copy the map page into the app assets
+        run: |
+          set -euo pipefail
+          mkdir -p mobile/assets/app
+          cp app/index.html mobile/assets/app/index.html
+          wc -c mobile/assets/app/index.html
       - name: Add internet permission and set the app name
         run: |
           set -euo pipefail
@@ -49,6 +55,10 @@ jobs:
                   '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
                   1,
               )
+          # Máy chủ trong ứng dụng chạy trên 127.0.0.1 nên WebView cần được phép
+          # nói http với chính máy; dữ liệu bản đồ vẫn đi qua https tới Worker.
+          if "usesCleartextTraffic" not in text:
+              text = text.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
           text = text.replace('android:label="vietnam_map"', 'android:label="Bản đồ Việt Nam"')
           path.write_text(text, encoding="utf-8")
           print(text)

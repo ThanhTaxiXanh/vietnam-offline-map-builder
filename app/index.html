@@ -420,9 +420,64 @@
     history.replaceState(null, "", location.pathname + location.search);
   })();
 
-  log("Ứng dụng đã mở tại " + location.origin);
-  if (token()) connect();
-  else { chip.textContent = "chưa có token"; showOnlineNational(); }
+  // ---------- Chế độ trong ứng dụng ----------
+  // App Android/iOS tự phục vụ trang này và các gói .pmtiles đã tải về máy, nên
+  // không cần token, không cần Worker phục vụ trang và không có request ra ngoài.
+  async function localMode() {
+    try {
+      const response = await rawFetch(location.origin + "/local.json", { cache: "no-store" });
+      if (!response.ok) return null;
+      return await response.json();
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function renderLocal(local) {
+    const packages = local.packages || [];
+    const total = packages.reduce((sum, item) => sum + item.bytes, 0);
+    chip.textContent = packages.length ? "trên máy" : "chưa có gói";
+    $("token").style.display = "none";
+    const connectRow = $("connect").parentElement;
+    if (connectRow) connectRow.style.display = "none";
+    $("storageNote").textContent = packages.length
+      ? "Đang dùng " + readable(total) + " trên máy."
+      : "Chưa có gói nào. Mở tab Gói bản đồ để tải bản đồ toàn quốc hoặc một tỉnh.";
+    $("national").innerHTML = "";
+    const holder = $("provinces");
+    holder.innerHTML = "";
+    packages.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML =
+        '<span class="name"><b>' + item.name + "</b>" +
+        '<span class="meta">' + readable(item.bytes) + " · trên máy</span></span>" +
+        '<button class="act primary">Xem</button>';
+      row.querySelector("button").onclick = () => {
+        ensureMap(location.origin + item.url);
+        toast("Đang xem " + item.name);
+      };
+      holder.appendChild(row);
+    });
+  }
+
+  async function boot() {
+    const local = await localMode();
+    if (local) {
+      const packages = local.packages || [];
+      log("chế độ trong ứng dụng: " + packages.length + " gói trên máy");
+      renderLocal(local);
+      const first = packages.find((item) => item.slug === "national") || packages[0];
+      if (first) ensureMap(location.origin + first.url);
+      return;
+    }
+    log("Ứng dụng đã mở tại " + location.origin);
+    if (token()) { connect(); return; }
+    chip.textContent = "chưa có token";
+    showOnlineNational();
+  }
+
+  boot();
 })();
 </script>
 </body>

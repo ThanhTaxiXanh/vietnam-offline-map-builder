@@ -18,3 +18,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # Bản duy nhất của trang bản đồ là app/index.html ở gốc repo; workflow
+    # sao chép vào đây trước khi build nên không có hai bản mã nguồn.
+    - assets/app/index.html

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'local_server.dart';
 import 'screens.dart';
 import 'store.dart';
 
@@ -32,6 +33,9 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final Store _store = Store();
+  LocalServer? _server;
+  String? _localUrl;
+  int _mapGeneration = 0;
   String _baseUrl = kDefaultBaseUrl;
   String _token = '';
   MapCatalog? _catalog;
@@ -42,18 +46,43 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _startServer();
+    _loadSettings();
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _server?.stop();
+    super.dispose();
+  }
+
+  /// Trang bản đồ và các gói đã tải do máy chủ trong ứng dụng phục vụ.
+  Future<void> _startServer() async {
+    final server = LocalServer(mapsDir: _store.mapsDir);
+    try {
+      final uri = await server.start();
+      if (!mounted) {
+        await server.stop();
+        return;
+      }
+      setState(() {
+        _server = server;
+        _localUrl = uri.toString();
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _status = 'Không mở được máy chủ trong ứng dụng: $error');
+    }
+  }
+
+  Future<void> _loadSettings() async {
     final token = await _store.readToken();
     if (!mounted) {
       return;
     }
     setState(() => _token = token ?? '');
-    if ((token ?? '').isNotEmpty) {
-      await _connect();
-    }
   }
 
   MapApi get _api => MapApi(baseUrl: _baseUrl, token: _token);
@@ -70,8 +99,8 @@ class _HomePageState extends State<HomePage> {
       }
       setState(() {
         _catalog = catalog;
-        _status = 'Đã kết nối · ${catalog.provinces.length} tỉnh/thành '
-            '· ${catalog.provinces.length + 1} gói bản đồ';
+        _status = 'Đã kết nối · ${catalog.provinces.length} tỉnh/thành · '
+            '${catalog.provinces.length + 1} gói bản đồ';
         _busy = false;
       });
     } catch (error) {
@@ -114,8 +143,13 @@ class _HomePageState extends State<HomePage> {
       body: IndexedStack(
         index: _tab,
         children: <Widget>[
-          MapTab(baseUrl: _baseUrl, token: _token),
-          PackagesTab(api: _api, catalog: _catalog, store: _store),
+          MapTab(localUrl: _localUrl, generation: _mapGeneration),
+          PackagesTab(
+            api: _api,
+            catalog: _catalog,
+            store: _store,
+            onChanged: () => setState(() => _mapGeneration++),
+          ),
           SettingsTab(
             baseUrl: _baseUrl,
             token: _token,

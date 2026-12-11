@@ -14,31 +14,22 @@ String humanSize(int bytes) {
   return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 }
 
-/// Bản đồ: hiện tầng bản đồ web đã có, cùng origin với API.
-/// Tách riêng thành WebView để phần quản lý gói và cài đặt là Dart thuần,
-/// thay được bằng renderer native sau này mà không đổi phần còn lại.
+/// Bản đồ: trang do máy chủ nhỏ trong ứng dụng phục vụ, đọc các gói .pmtiles đã
+/// tải về máy. Tách riêng thành WebView để phần quản lý gói và cài đặt là Dart
+/// thuần, thay được bằng renderer native sau này mà không đổi phần còn lại.
 class MapTab extends StatelessWidget {
-  const MapTab({super.key, required this.baseUrl, required this.token});
+  const MapTab({super.key, required this.localUrl, required this.generation});
 
-  final String baseUrl;
-  final String token;
+  final String? localUrl;
+  final int generation;
 
   @override
   Widget build(BuildContext context) {
-    if (token.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Nhập MAP_API_TOKEN trong tab Cài đặt để xem bản đồ.\n'
-            'Token chỉ lưu trên máy này, không nằm trong mã nguồn.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
+    final url = localUrl;
+    if (url == null) {
+      return const Center(child: CircularProgressIndicator());
     }
-    final root = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    return MapWebView(key: ValueKey('$root|$token'), url: '$root/#token=$token');
+    return MapWebView(key: ValueKey('$url|$generation'), url: url);
   }
 }
 
@@ -68,11 +59,18 @@ class _MapWebViewState extends State<MapWebView> {
 }
 
 class PackagesTab extends StatefulWidget {
-  const PackagesTab({super.key, required this.api, required this.catalog, required this.store});
+  const PackagesTab({
+    super.key,
+    required this.api,
+    required this.catalog,
+    required this.store,
+    required this.onChanged,
+  });
 
   final MapApi api;
   final MapCatalog? catalog;
   final Store store;
+  final VoidCallback? onChanged;
 
   @override
   State<PackagesTab> createState() => _PackagesTabState();
@@ -109,6 +107,7 @@ class _PackagesTabState extends State<PackagesTab> {
           .toSet();
       _total = total;
     });
+    widget.onChanged?.call();
   }
 
   Future<void> _download(MapPackage package) async {

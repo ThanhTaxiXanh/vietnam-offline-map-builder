@@ -29,14 +29,14 @@ Build toàn bộ cũng chạy được theo cách đó: tạo hoặc sửa `conf
 - **Token**: nhập một lần trong trang, lưu trong localStorage của máy. Không có token trong mã nguồn, không commit.
 - **Offline là tùy chọn**: tải gói tỉnh/thành vào IndexedDB của trình duyệt, hiện dung lượng từng gói và tổng, xóa gói khi không dùng, xem lại khi mất mạng.
 
-Cần **một lần cập nhật Worker**: dán `cloudflare/worker.js` vào Cloudflare Dashboard → Worker `vietnam-offline-map-api` → Deploy. Bản đang chạy chưa có route `/` và chưa hỗ trợ range request, nên ứng dụng chỉ mở được sau bước này. Không cần đổi Secret hay quyền bucket.
+Cần **một lần cập nhật Worker** chỉ cho trang web mở bằng trình duyệt tại `/`: dán `cloudflare/worker.js` vào Cloudflare Dashboard → Worker `vietnam-offline-map-api` → Deploy. Bản đang chạy trả `{"error":"unauthorized"}` cho chính request mở trang, nên trang không hiện được. Ứng dụng Android không phụ thuộc bước này vì tự phục vụ trang trên máy. Không cần đổi Secret hay quyền bucket.
 
 ## Ứng dụng Android (Dart / Flutter)
 
 Mã nguồn Dart nằm trong `mobile/`, dùng Flutter nên **cùng mã này build được cho iOS** sau, không phải viết lại.
 
 - **Cài đặt**: địa chỉ API và `MAP_API_TOKEN`. Token ghi vào thư mục riêng của ứng dụng, không nằm trong mã nguồn, không commit.
-- **Bản đồ**: mở trang bản đồ do Worker phục vụ, token truyền qua fragment `#token=` (không gửi lên máy chủ) rồi xóa khỏi thanh địa chỉ.
+- **Bản đồ**: ứng dụng tự mở một máy chủ nhỏ trên `127.0.0.1` phục vụ trang bản đồ và các gói `.pmtiles` đã tải, có hỗ trợ `Range`. Bản đồ hiện ngay trên máy và token không đi đâu cả; gói cần tải trước trong tab Gói bản đồ.
 - **Gói bản đồ**: danh sách toàn quốc + 34 tỉnh/thành kèm dung lượng, tải về máy có thanh tiến trình, xóa từng gói, hiện tổng dung lượng đã dùng.
 
 Build APK: sửa `config/android-build.trigger` rồi commit; workflow `Build Android app` tự sinh thư mục Android bằng Flutter của runner, chạy `flutter analyze`, build APK và để tệp `app-debug.apk` trong artifact `vietnam-map-android-debug` của lần chạy. Tải artifact đó trên điện thoại Android để cài (bản debug ký bằng khóa debug, chỉ để chạy thử; bản phát hành cần khóa ký riêng của bạn).
