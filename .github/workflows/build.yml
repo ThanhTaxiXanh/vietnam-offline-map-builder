@@ -71,7 +71,7 @@ jobs:
             python src/build_maps.py --scope national
           fi
       - name: Build nationwide routing archive
-        if: ${{ inputs.include_routing }}
+        if: ${{ inputs.include_routing || github.event_name == 'push' }}
         run: bash src/build_routing.sh build/vietnam-latest.osm.pbf
       - name: Upload to private R2
         run: |
