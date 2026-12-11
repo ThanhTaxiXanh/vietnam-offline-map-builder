@@ -46,7 +46,11 @@ jobs:
       - name: Download Vietnam OSM extract
         run: |
           mkdir -p build
-          curl -fL --retry 3 https://download.geofabrik.de/asia/vietnam-latest.osm.pbf -o build/vietnam-latest.osm.pbf
+          OSM_URL="${{ vars.OSM_PBF_URL }}"
+          if [ -z "$OSM_URL" ]; then OSM_URL="https://download.geofabrik.de/asia/vietnam-latest.osm.pbf"; fi
+          echo "Downloading OSM extract from: $OSM_URL"
+          curl -fL --retry 10 --retry-all-errors --retry-connrefused --retry-delay 15 --retry-max-time 600 --connect-timeout 30 --max-time 3600 "$OSM_URL" -o build/vietnam-latest.osm.pbf
+          test "$(stat -c%s build/vietnam-latest.osm.pbf)" -gt 100000000 || (echo "Downloaded PBF is unexpectedly small; refusing to build"; exit 1)
           ls -lh build/vietnam-latest.osm.pbf
       - name: Build national and province PMTiles
         env:
