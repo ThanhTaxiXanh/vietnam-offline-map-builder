@@ -8,6 +8,7 @@ import datetime
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -16,11 +17,25 @@ import r2
 NATIONAL_KEY = "v1/national/vietnam.pmtiles"
 REPORT_KEY = "v1/report/map-verification.json"
 PROVINCE_COUNT = 34
-HEADER_KEYS = (
-    "min_zoom", "max_zoom", "min_lon", "min_lat", "max_lon", "max_lat",
-    "tile_type", "tile_compression", "addressed_tiles_count",
-    "tile_entries_count", "tile_contents_count", "clustered",
+
+# pmtiles show (bản văn bản) in mỗi dòng "khóa: giá trị"; đây là các khóa cần đọc.
+SHOW_KEYS = {
+    "pmtiles spec version": "spec_version",
+    "tile type": "tile_type",
+    "min zoom": "min_zoom",
+    "max zoom": "max_zoom",
+    "addressed tiles count": "addressed_tiles_count",
+    "tile entries count": "tile_entries_count",
+    "tile contents count": "tile_contents_count",
+    "clustered": "clustered",
+    "internal compression": "internal_compression",
+    "tile compression": "tile_compression",
+}
+BOUNDS_RE = re.compile(
+    r"bounds:\s*\(long:\s*(-?\d+(?:\.\d+)?),\s*lat:\s*(-?\d+(?:\.\d+)?)\)"
+    r"\s*\(long:\s*(-?\d+(?:\.\d+)?),\s*lat:\s*(-?\d+(?:\.\d+)?)\)"
 )
+INT_KEYS = ("min_zoom", "max_zoom", "addressed_tiles_count", "tile_entries_count", "tile_contents_count")
 # Khung bao Việt Nam, rộng hơn ranh giới thật để không phụ thuộc dữ liệu biên.
 VN_BOUNDS = (102.0, 8.0, 111.0, 24.5)
 TOLERANCE = 1.0
@@ -42,20 +57,39 @@ def pmtiles(*args):
     return subprocess.run(["pmtiles", *args], capture_output=True, text=True)
 
 
-def bounds_ok(header):
+def parse_show(text):
+    header = {}
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        name = SHOW_KEYS.get(key.strip())
+        if name:
+            header[name] = value.strip()
+    match = BOUNDS_RE.search(text)
+    if match:
+        # Thứ tự in của pmtiles: (long tây, lat nam) (long đông, lat bắc).
+        header["min_lon"] = float(match.group(1))
+        header["min_lat"] = float(match.group(2))
+        header["max_lon"] = float(match.group(3))
+        header["max_lat"] = float(match.group(4))
+    return header
+
+
+def bounds_problem(header):
     try:
         west, south = float(header["min_lon"]), float(header["min_lat"])
         east, north = float(header["max_lon"]), float(header["max_lat"])
     except (KeyError, TypeError, ValueError):
-        return False, "header không có bounds"
+        return "header không có bounds"
     low_lon, low_lat, high_lon, high_lat = VN_BOUNDS
     if west < low_lon - TOLERANCE or south < low_lat - TOLERANCE:
-        return False, f"bounds ngoài Việt Nam: {west},{south}"
+        return f"bounds ngoài Việt Nam: {west},{south}"
     if east > high_lon + TOLERANCE or north > high_lat + TOLERANCE:
-        return False, f"bounds ngoài Việt Nam: {east},{north}"
+        return f"bounds ngoài Việt Nam: {east},{north}"
     if west >= east or south >= north:
-        return False, f"bounds rỗng: {west},{south},{east},{north}"
-    return True, ""
+        return f"bounds rỗng: {west},{south},{east},{north}"
+    return None
 
 
 def inspect(path):
@@ -65,26 +99,35 @@ def inspect(path):
     verify = pmtiles("verify", str(path))
     result["verified"] = verify.returncode == 0
     if verify.returncode != 0:
-        result["problems"].append("pmtiles verify thất bại: " + (verify.stderr or verify.stdout).strip()[:500])
+        result["problems"].append(
+            "pmtiles verify thất bại: " + (verify.stderr or verify.stdout).strip()[:500]
+        )
 
-    show = pmtiles("show", str(path), "--header-json")
+    show = pmtiles("show", str(path))
     if show.returncode != 0:
-        result["problems"].append("không đọc được header: " + (show.stderr or "").strip()[:500])
-        return result
-    try:
-        header = json.loads(show.stdout)
-    except json.JSONDecodeError as error:
-        result["problems"].append(f"header không phải JSON: {error}")
+        result["problems"].append(
+            "pmtiles show thất bại: " + (show.stderr or show.stdout).strip()[:500]
+        )
         return result
 
-    result["header"] = {key: header.get(key) for key in HEADER_KEYS}
+    header = parse_show(show.stdout)
+    result["header"] = header
+    for key in INT_KEYS:
+        if key not in header:
+            result["problems"].append(f"header thiếu {key}")
+            continue
+        try:
+            header[key] = int(header[key])
+        except ValueError:
+            result["problems"].append(f"header {key} không phải số: {header[key]!r}")
+
     if header.get("tile_type") != "mvt":
         result["problems"].append(f"tile_type không phải mvt: {header.get('tile_type')!r}")
     if not header.get("addressed_tiles_count"):
         result["problems"].append("addressed_tiles_count = 0")
-    ok, reason = bounds_ok(header)
-    if not ok:
-        result["problems"].append(reason)
+    problem = bounds_problem(header)
+    if problem:
+        result["problems"].append(problem)
     return result
 
 
@@ -99,10 +142,15 @@ def main():
 
     config = json.loads(pathlib.Path("config/provinces.json").read_text(encoding="utf-8"))
     if len(config) != PROVINCE_COUNT:
-        raise SystemExit(f"config/provinces.json phải có {PROVINCE_COUNT} tỉnh/thành, đang có {len(config)}")
+        raise SystemExit(
+            f"config/provinces.json phải có {PROVINCE_COUNT} tỉnh/thành, đang có {len(config)}"
+        )
 
     targets = [("national", "Toàn quốc", NATIONAL_KEY)]
-    targets += [(p["slug"], p["name"], f"v1/provinces/{p['slug']}/{p['slug']}.pmtiles") for p in config]
+    targets += [
+        (p["slug"], p["name"], f"v1/provinces/{p['slug']}/{p['slug']}.pmtiles")
+        for p in config
+    ]
 
     workdir = pathlib.Path("build/maps")
     workdir.mkdir(parents=True, exist_ok=True)
@@ -115,11 +163,11 @@ def main():
         item = {"slug": slug, "name": name, "file": key, **result}
         items.append(item)
         total += result["bytes"]
+        header = result.get("header") or {}
         if result["problems"] or not result.get("verified"):
             failures += 1
             print(f"FAIL {key} bytes={result['bytes']} problems={result['problems']}")
         else:
-            header = result["header"]
             print(
                 f"PASS {key} bytes={result['bytes']} sha256={result['sha256']} "
                 f"zoom={header['min_zoom']}-{header['max_zoom']} "
