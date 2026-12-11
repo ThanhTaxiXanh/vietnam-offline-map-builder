@@ -1,0 +1,6 @@
+name = "vietnam-offline-map-api"
+main = "worker.js"
+compatibility_date = "2026-12-11"
+[[r2_buckets]]
+binding = "MAPS"
+bucket_name = "vietnam-offline-maps"
