@@ -9,9 +9,17 @@ import 'package:flutter/services.dart' show rootBundle;
 /// để PMTiles chỉ đọc phần cần xem. Nhờ vậy bản đồ hiện được ngay trên máy mà
 /// không cần Worker phục vụ trang, không cần CORS và không gửi token đi đâu cả.
 class LocalServer {
-  LocalServer({required this.mapsDir});
+  LocalServer({
+    required this.mapsDir,
+    required this.labelsFile,
+    required this.baseUrl,
+    required this.readToken,
+  });
 
   final Future<Directory> Function() mapsDir;
+  final Future<File> Function() labelsFile;
+  final String Function() baseUrl;
+  final Future<String?> Function() readToken;
   HttpServer? _server;
 
   Future<Uri> start() async {
@@ -35,6 +43,10 @@ class LocalServer {
       }
       if (path == '/local.json') {
         await _manifest(request);
+        return;
+      }
+      if (path == '/labels.geojson') {
+        await _labels(request);
         return;
       }
       if (path.startsWith('/tiles/')) {
@@ -94,8 +106,49 @@ class LocalServer {
     await response.close();
   }
 
-  Future<void> _tile(HttpRequest request, String name) async {
-    if (name.isEmpty || name.contains('..') || name.contains('/')) {
+  /// Nhãn tỉnh/thành: lấy một lần từ API rồi giữ trên máy, nên lần sau xem
+  /// bản đồ không cần mạng và không cần token.
+  Future<void> _labels(HttpRequest request) async {
+    final file = await labelsFile();
+    if (!file.existsSync() || file.lengthSync() == 0) {
+      final token = await readToken();
+      final base = baseUrl().trim();
+      if (token == null || token.isEmpty || base.isEmpty) {
+        await _close(request, HttpStatus.notFound);
+        return;
+      }
+      final uri = Uri.parse(
+        '${base.replaceAll(RegExp(r'/+$'), '')}/objects/v1/labels/provinces.geojson',
+      );
+      final client = HttpClient();
+      try {
+        final apiRequest = await client.getUrl(uri);
+        apiRequest.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        final apiResponse = await apiRequest.close();
+        if (apiResponse.statusCode != HttpStatus.ok) {
+          await _close(request, HttpStatus.notFound);
+          return;
+        }
+        final buffer = <int>[];
+        await for (final chunk in apiResponse) {
+          buffer.addAll(chunk);
+        }
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(buffer);
+      } finally {
+        client.close(force: true);
+      }
+    }
+    final bytes = await file.readAsBytes();
+    final response = request.response
+      ..statusCode = HttpStatus.ok
+      ..headers.contentType = ContentType('application', 'geo+json', charset: 'utf-8')
+      ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+    response.add(bytes);
+    await response.close();
+  }
+
+  Future<void> _tile(HttpRequest request, String name) async {    if (name.isEmpty || name.contains('..') || name.contains('/')) {
       await _close(request, HttpStatus.forbidden);
       return;
     }

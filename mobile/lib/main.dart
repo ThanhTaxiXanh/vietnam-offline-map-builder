@@ -58,7 +58,12 @@ class _HomePageState extends State<HomePage> {
 
   /// Trang bản đồ và các gói đã tải do máy chủ trong ứng dụng phục vụ.
   Future<void> _startServer() async {
-    final server = LocalServer(mapsDir: _store.mapsDir);
+    final server = LocalServer(
+      mapsDir: _store.mapsDir,
+      labelsFile: _store.labelsFile,
+      baseUrl: () => _baseUrl,
+      readToken: _store.readToken,
+    );
     try {
       final uri = await server.start();
       if (!mounted) {

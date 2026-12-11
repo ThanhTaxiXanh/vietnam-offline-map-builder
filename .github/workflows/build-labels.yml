@@ -1,0 +1,37 @@
+name: Build province labels
+# Chạy bằng cách sửa config/labels-build.trigger (hoặc workflow_dispatch).
+# Sinh 34 điểm nhãn tỉnh/thành từ polygon ADM1 rồi tải lên R2 ở
+# v1/labels/provinces.geojson. Không dựng lại bản đồ.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "config/labels-build.trigger"
+      - "src/build_labels.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vietnam-offline-map-labels
+  cancel-in-progress: false
+jobs:
+  build-labels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      R2_BUCKET: vietnam-offline-maps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y awscli
+      - name: Build and publish province labels
+        run: |
+          set -euo pipefail
+          test -n "$AWS_ACCESS_KEY_ID" || (echo "Missing R2_ACCESS_KEY_ID"; exit 1)
+          python3 src/build_labels.py

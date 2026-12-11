@@ -340,6 +340,40 @@
     };
   }
 
+  // Tên tỉnh/thành: gói OpenMapTiles không có lớp `state` và lớp `boundary`
+  // không có tên, nên nhãn lấy từ v1/labels/provinces.geojson. Trong ứng dụng,
+  // máy chủ trên máy giữ tệp này lại nên lần sau xem không cần mạng.
+  async function addProvinceLabels() {
+    if (!map || map.getSource("provinces")) return;
+    const urls = [location.origin + "/labels.geojson"];
+    if (token()) urls.push(location.origin + "/objects/v1/labels/provinces.geojson");
+    let data = null;
+    for (const url of urls) {
+      try {
+        const headers = token() ? { authorization: "Bearer " + token() } : undefined;
+        const response = await rawFetch(url, headers ? { headers: headers } : undefined);
+        if (response.ok) { data = await response.json(); break; }
+      } catch (error) {
+        // thử đường dẫn tiếp theo
+      }
+    }
+    if (!data || !data.features || !data.features.length) {
+      log("nhãn tỉnh/thành: chưa có dữ liệu");
+      return;
+    }
+    map.addSource("provinces", { type: "geojson", data: data });
+    map.addLayer({
+      id: "province-name", type: "symbol", source: "provinces",
+      layout: {
+        "text-field": ["get", "name"], "text-font": FONT_BOLD,
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 10, 8, 13],
+        "text-transform": "uppercase", "text-letter-spacing": 0.06
+      },
+      paint: { "text-color": "#5a6157", "text-halo-color": "#ffffff", "text-halo-width": 1.6 }
+    });
+    log("nhãn tỉnh/thành: " + data.features.length);
+  }
+
   function ensureMap(url) {
     if (!protocol) {
       protocol = new pmtiles.Protocol();
@@ -348,6 +382,7 @@
     const style = styleFor(url);
     if (map) {
       map.setStyle(style, { diff: false });
+      map.once("styledata", addProvinceLabels);
       map.jumpTo({ center: [106.3, 16.2], zoom: 5 });
       return;
     }
@@ -362,7 +397,10 @@
       const message = (event && event.error && event.error.message) || "lỗi bản đồ";
       log("MapLibre: " + message);
     });
-    map.on("load", () => log("MapLibre: đã tải kiểu hiển thị"));
+    map.on("load", () => {
+      log("MapLibre: đã tải kiểu hiển thị");
+      addProvinceLabels();
+    });
   }
 
   function nationalURL() { return location.origin + "/objects/v1/national/vietnam.pmtiles"; }

@@ -60,7 +60,9 @@ Cả hai workflow chỉ đọc dữ liệu bản đồ. Danh sách object và tr
 
 `valhalla.json` trong archive trỏ tới `/data/valhalla` (mặc định, đổi bằng biến `VALHALLA_INSTALL_DIR` khi build). Đây chỉ là đường dẫn dùng lúc kiểm tra; ứng dụng sửa lại bốn đường dẫn `mjolnir` cho khớp thư mục dữ liệu của mình khi giải nén.
 
-Gói PMTiles dùng **schema OpenMapTiles** (Planetiler mặc định), không phải schema protomaps. Metadata của gói toàn quốc liệt kê 16 lớp: `water`, `waterway`, `landcover`, `landuse`, `park`, `building`, `transportation` (đường), `transportation_name` (tên đường, `ref`), `boundary` (ranh giới theo `admin_level`), `place` (tên quốc gia/tỉnh-thành/đô thị), `water_name`, `poi`, `aeroway`, `aerodrome_label`, `mountain_peak`, `housenumber`. Kiểu hiển thị trong `app/index.html` vẽ theo đúng các lớp này.
+Gói PMTiles dùng **schema OpenMapTiles** (Planetiler mặc định), không phải schema protomaps. Metadata của gói toàn quốc liệt kê 16 lớp: `water`, `waterway`, `landcover`, `landuse`, `park`, `building`, `transportation` (đường), `transportation_name` (tên đường, `ref`), `boundary` (ranh giới theo `admin_level`), `place` (tên quốc gia/đô thị), `water_name`, `poi`, `aeroway`, `aerodrome_label`, `mountain_peak`, `housenumber`. Kiểu hiển thị trong `app/index.html` vẽ theo đúng các lớp này.
+
+Đã đọc tile thật để kiểm tra: `transportation_name` có tên đường tiếng Việt (ví dụ "Phố Xã Đàn", "Đường Hồng Hà") và số hiệu (CT.03) từ zoom 10–12, nhưng `place` **chỉ có** `country`, `city`, `town`, `village` và lớp `boundary` không có tên — nên tên tỉnh/thành không nằm trong gói. Vì vậy `config/labels-build.trigger` chạy `Build province labels`: sinh 34 điểm nhãn từ polygon ADM1 và tải lên `v1/labels/provinces.geojson`; ứng dụng đọc tệp này để hiện tên tỉnh/thành, giữ lại trên máy sau lần đầu.
 
 Gói tỉnh được cắt từ bản đồ toàn quốc theo polygon ADM1 (`pmtiles extract --region`), không theo hình chữ nhật bao quanh. Tile nằm trên đường biên vẫn có thể chứa dữ liệu của tỉnh lân cận, vì PMTiles chọn tile theo polygon nhưng không cắt hình học bên trong từng tile. Dùng routing quốc gia cho hành trình xuyên tỉnh.
 

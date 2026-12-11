@@ -31,6 +31,12 @@ class Store {
 
   Future<Directory> mapsDir() => _dir('maps');
 
+  /// Nhãn tỉnh/thành: sinh một lần từ polygon ADM1, dùng lại khi không có mạng.
+  Future<File> labelsFile() async {
+    final root = await getApplicationSupportDirectory();
+    return File('${root.path}/labels.geojson');
+  }
+
   Future<File> fileFor(String slug) async {
     final directory = await mapsDir();
     return File('${directory.path}/$slug.pmtiles');
