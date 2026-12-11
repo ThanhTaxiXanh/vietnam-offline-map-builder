@@ -33,11 +33,10 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y openjdk-21-jre-headless
-          curl -fL https://github.com/protomaps/go-pmtiles/releases/latest/download/go-pmtiles_1.26.0_Linux_x86_64.tar.gz -o /tmp/pmtiles.tgz
+          sudo apt-get install -y openjdk-21-jre-headless awscli
+          curl -fL https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz -o /tmp/pmtiles.tgz
           tar -xzf /tmp/pmtiles.tgz -C /tmp
           sudo install /tmp/pmtiles /usr/local/bin/pmtiles
-          python -m pip install awscli
       - name: Validate credentials
         run: |
           test -n "$AWS_ACCESS_KEY_ID" || (echo "Missing R2_ACCESS_KEY_ID"; exit 1)
