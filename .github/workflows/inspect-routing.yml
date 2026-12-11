@@ -59,6 +59,37 @@ jobs:
             ARGS+=(--require-complete)
           fi
           python src/inspect_r2.py "${ARGS[@]}"
+      # Nghiệm thu thật: chạy Valhalla từ chính gói đã publish, trên đúng đường dẫn
+      # mà thiết bị sẽ dùng, rồi yêu cầu một hành trình Hà Nội → TP. Hồ Chí Minh.
+      - name: Smoke test the published package
+        run: |
+          set -euo pipefail
+          INSTALL_DIR=/data/valhalla
+          mkdir -p build/probe/extract
+          tar -xzf build/probe/valhalla-tiles.tar.gz -C build/probe/extract
+          docker pull ghcr.io/valhalla/valhalla:latest
+          docker run --rm -d --name valhalla-smoke \
+            -v "$PWD/build/probe/extract:/data/valhalla" \
+            -p 8002:8002 \
+            ghcr.io/valhalla/valhalla:latest \
+            valhalla_service "$INSTALL_DIR/valhalla.json" 1
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8002/status > /dev/null 2>&1; then break; fi
+            if [ "$attempt" -eq 60 ]; then
+              docker logs valhalla-smoke || true
+              echo "Valhalla không khởi động được từ gói đã publish"
+              exit 1
+            fi
+            sleep 5
+          done
+          curl -fsS http://localhost:8002/status
+          curl -fsS http://localhost:8002/route \
+            --data '{"locations":[{"lat":21.0278,"lon":105.8342},{"lat":10.7769,"lon":106.7009}],"costing":"auto"}' \
+            -o build/route-smoke.json
+          python -c 'import json,sys;d=json.load(open("build/route-smoke.json"));t=d.get("trip") or {};s=t.get("summary") or {};print("ROUTE_SMOKE has_trip=%s length_km=%s time_s=%s" % (bool(t),s.get("length"),s.get("time")));sys.exit(0 if t else 1)'
+      - name: Clean up smoke container
+        if: always()
+        run: docker rm -f valhalla-smoke || true
       - name: Upload inventory
         if: always()
         uses: actions/upload-artifact@v4

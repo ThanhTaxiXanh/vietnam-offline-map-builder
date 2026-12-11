@@ -85,7 +85,9 @@ def archive_problems(summary, install_dir=None):
     paths = summary.get("config_paths") or {}
     if not paths:
         problems.append("không đọc được mjolnir trong valhalla.json")
-    for key, value in paths.items():
+    # concurrency chỉ ảnh hưởng tốc độ build, không cần cho lúc chạy.
+    for key in ("tile_dir", "tile_extract", "admin", "timezone"):
+        value = paths.get(key)
         if not value:
             problems.append(f"valhalla.json thiếu mjolnir.{key}")
         elif str(value).startswith("/work"):
