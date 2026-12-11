@@ -36,9 +36,11 @@ BOUNDS_RE = re.compile(
     r"\s*\(long:\s*(-?\d+(?:\.\d+)?),\s*lat:\s*(-?\d+(?:\.\d+)?)\)"
 )
 INT_KEYS = ("min_zoom", "max_zoom", "addressed_tiles_count", "tile_entries_count", "tile_contents_count")
-# Khung bao Việt Nam, rộng hơn ranh giới thật để không phụ thuộc dữ liệu biên.
-VN_BOUNDS = (102.0, 8.0, 111.0, 24.5)
-TOLERANCE = 1.0
+# Khung bao Việt Nam gồm cả quần đảo (Geofabrik có dữ liệu tới khoảng 114,6°E),
+# rộng hơn ranh giới thật để không phụ thuộc dữ liệu biên nhưng vẫn bắt được
+# nhầm lẫn quốc gia hoặc kinh tuyến/vĩ tuyến bị đảo.
+VN_BOUNDS = (100.0, 4.0, 120.0, 25.5)
+TOLERANCE = 0.0
 
 
 def utc_now():

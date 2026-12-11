@@ -1,4 +1,4 @@
-import argparse,json,pathlib,subprocess,urllib.request,zipfile,sys,shutil
+import argparse,json,pathlib,subprocess,urllib.request,zipfile,sys,shutil,re
 import r2
 ROOT=pathlib.Path.cwd();OUT=ROOT/"build";OUT.mkdir(exist_ok=True)
 NATIONAL_KEY="v1/national/vietnam.pmtiles"
@@ -50,7 +50,14 @@ def matched(boundaries):
   if not f:raise RuntimeError("Không khớp tên tỉnh/thành: "+it["name"])
   out.append((it,f))
  return out
-def cut_regions(national,pairs,guard=None):
+def header_bounds(path):
+ """Bounds mà gói vừa cắt khai báo, đọc từ pmtiles show."""
+ text=subprocess.run(["pmtiles","show",str(path)],capture_output=True,text=True).stdout
+ m=re.search(r"bounds:\s*\(long:\s*(-?\d+(?:\.\d+)?),\s*lat:\s*(-?\d+(?:\.\d+)?)\)"
+             r"\s*\(long:\s*(-?\d+(?:\.\d+)?),\s*lat:\s*(-?\d+(?:\.\d+)?)\)",text)
+ if not m:raise RuntimeError("Không đọc được bounds của "+path.name)
+ return [float(m.group(i)) for i in (1,2,3,4)]
+def cut_regions(national,pairs,min_bytes=100000):
  """Cắt gói tỉnh theo polygon ADM1 bằng pmtiles extract --region.
 
  Tile ở đường biên vẫn có thể chứa dữ liệu của tỉnh lân cận: PMTiles chọn tile
@@ -68,11 +75,14 @@ def cut_regions(national,pairs,guard=None):
   run(["pmtiles","extract",str(national),str(dest),f"--region={region}"])
   if not dest.exists() or not dest.stat().st_size:raise RuntimeError("Không cắt được gói "+slug)
   size=dest.stat().st_size
-  if guard:
-   old=guard(slug)
-   # Gói mới nhỏ hơn một nửa gói đang có là dấu hiệu cắt sai: dừng trước khi tải lên.
-   if old and size<old*0.5:raise RuntimeError(f"Gói {slug} nhỏ bất thường: {size} < {old}/2")
+  # Gói rỗng hoặc gần rỗng là dấu hiệu cắt sai: dừng trước khi tải lên.
+  if size<min_bytes:raise RuntimeError(f"Gói {slug} quá nhỏ ({size} B)")
   b=[float("inf"),float("inf"),float("-inf"),float("-inf")];walk((f.get("geometry") or {}).get("coordinates"),b)
+  # Bounds của gói phải trùng khung polygon của chính tỉnh đó, nếu không là
+  # đã cắt nhầm tỉnh (sai tên, sai lớp dữ liệu).
+  got=header_bounds(dest)
+  if any(abs(got[i]-b[i])>0.75 for i in range(4)):
+   raise RuntimeError(f"Gói {slug} có bounds {got} lệch polygon {[round(x,4) for x in b]}")
   built.append({"slug":slug,"name":it["name"],"bytes":size,"bbox":b,"clip":"region"})
   print(f"CUT {slug} bytes={size}")
  return built
@@ -93,10 +103,7 @@ def main():
    r2.download(endpoint,bucket,NATIONAL_KEY,str(national))
   if not x.boundaries:
    x.boundaries=str(OUT/"boundaries.zip");r2.download(endpoint,bucket,BOUNDARIES_KEY,x.boundaries)
-  def guard(slug):
-   found=r2.head(endpoint,bucket,f"v1/provinces/{slug}/{slug}.pmtiles")
-   return found["bytes"] if found else 0
-  built=cut_regions(national,matched(x.boundaries),guard)
+  built=cut_regions(national,matched(x.boundaries))
   report={"schema_version":2,"source":"Geofabrik / OpenStreetMap","clip":"region",
           "national":{"file":str(national),"bytes":national.stat().st_size},"provinces":built}
   (OUT/"build-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")

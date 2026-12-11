@@ -40,8 +40,8 @@ jobs:
           test -n "$AWS_SECRET_ACCESS_KEY" || (echo "Missing R2_SECRET_ACCESS_KEY"; exit 1)
           test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID"; exit 1)
           df -h
-      # download national + boundaries, cut each province by its ADM1 polygon,
-      # and refuse a package that is less than half the size of the one in R2.
+      # download national + boundaries, cut each province by its ADM1 polygon.
+      # A package is refused when its bounds do not match the polygon.
       - name: Cut 34 province packages by polygon
         run: |
           set -euo pipefail
