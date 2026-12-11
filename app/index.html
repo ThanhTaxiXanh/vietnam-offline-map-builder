@@ -395,6 +395,13 @@
       protocol = new pmtiles.Protocol();
       maplibregl.addProtocol("pmtiles", protocol.tile);
     }
+    // Đăng ký archive theo đúng URL sẽ dùng trong style, để việc tra cứu
+    // pmtiles://<url> không phụ thuộc việc tự tạo instance bên trong thư viện.
+    try {
+      protocol.add(new pmtiles.PMTiles(url));
+    } catch (error) {
+      log("không đăng ký được gói: " + error.message);
+    }
     const style = styleFor(url);
     if (map) {
       map.setStyle(style, { diff: false });
