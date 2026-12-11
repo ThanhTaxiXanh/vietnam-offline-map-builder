@@ -9,9 +9,12 @@ def load_features(source):
  if p.suffix.lower()==".zip":
   d=OUT/"boundary-data"; shutil.rmtree(d,ignore_errors=True); d.mkdir()
   with zipfile.ZipFile(p) as z:z.extractall(d)
-  fs=list(d.rglob("*.geojson"))+list(d.rglob("*.json"))
-  if not fs: raise RuntimeError("ZIP không chứa GeoJSON")
-  p=fs[0]
+  # Prefer the OCHA COD-AB province layer; the ZIP also contains points,
+  # ADM0, ADM2 and line layers that must not be used for province extraction.
+  candidates=list(d.rglob("vnm_admin1.geojson"))
+  if not candidates:
+   raise RuntimeError("ZIP không có lớp vnm_admin1.geojson")
+  p=candidates[0]
  data=json.loads(p.read_text(encoding="utf-8"))
  if data.get("type")!="FeatureCollection": raise RuntimeError("Cần GeoJSON FeatureCollection")
  return data.get("features",[])
