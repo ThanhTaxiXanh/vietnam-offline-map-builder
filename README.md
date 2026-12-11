@@ -17,6 +17,16 @@ Dựng lại bộ định tuyến không cần bấm Run workflow: sửa `config
 
 Build toàn bộ cũng chạy được theo cách đó: tạo hoặc sửa `config/maps-build.trigger` (workflow chạy với `build_scope=all`, gồm cả routing). Sửa `.github/workflows/build.yml` không tự kích hoạt build.
 
+## Xác minh gói bản đồ
+
+`config/maps-verify.trigger` chạy `Verify Vietnam map packages`: tải lần lượt bản đồ toàn quốc và 34 gói tỉnh/thành từ R2, chạy `pmtiles verify`, đọc header (zoom, tile, bounds) và tính SHA-256. Kết quả in ra log, lưu thành artifact và ghi lên R2 ở `v1/report/map-verification.json`. Workflow chỉ xanh khi cả 35 gói hợp lệ, đúng khung Việt Nam và là vector tile `mvt`.
+
+## Ứng dụng
+
+Ứng dụng sẽ được build sau khi bản đồ qua xác minh. Ứng dụng chạy **online** mặc định; tải bản đồ về máy là tùy chọn trong Cài đặt (chọn tỉnh/thành hoặc toàn quốc), có hiển thị dung lượng và xóa gói khi không dùng.
+
+Vì chưa có thư mục cài đặt cố định, ứng dụng tự sửa bốn đường dẫn `mjolnir` trong `valhalla.json` sau khi giải nén gói routing về thư mục dữ liệu của ứng dụng; repo không phụ thuộc một đường dẫn cố định trên thiết bị.
+
 ## Kiểm tra và sửa catalog
 
 `catalog.json` chỉ được tạo từ object đã kiểm tra thật trên R2 bằng `head-object` (`src/build_catalog.py`); script đọc `R2_BUCKET` và `CF_ACCOUNT_ID` từ biến môi trường. Thiếu một object bắt buộc thì bước catalog thất bại thay vì ghi số liệu sai, và lỗi kiểm tra object không bị coi là "routing không tồn tại".
@@ -32,7 +42,7 @@ Cả hai workflow chỉ đọc dữ liệu bản đồ. Danh sách object và tr
 - `v1/routing/valhalla-tiles.tar.gz` — gồm `valhalla.json`, `valhalla_tiles/` (tiles, `admins.sqlite`, `timezones.sqlite`) và `valhalla_tiles.tar` cho Valhalla nạp nhanh.
 - `catalog.json`
 
-`valhalla.json` trong archive trỏ tới `/data/valhalla` (mặc định, đổi bằng biến `VALHALLA_INSTALL_DIR` khi build). Thiết bị giải nén archive vào đúng thư mục đó, hoặc sửa bốn đường dẫn `mjolnir` cho khớp chỗ giải nén.
+`valhalla.json` trong archive trỏ tới `/data/valhalla` (mặc định, đổi bằng biến `VALHALLA_INSTALL_DIR` khi build). Đây chỉ là đường dẫn dùng lúc kiểm tra; ứng dụng sửa lại bốn đường dẫn `mjolnir` cho khớp thư mục dữ liệu của mình khi giải nén.
 
 Gói tỉnh dùng bounding box, không clip polygon chính xác; có thể chứa dữ liệu vùng lân cận. Dùng routing quốc gia cho hành trình xuyên tỉnh.
 
