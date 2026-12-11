@@ -62,3 +62,23 @@ dụng sửa bốn đường dẫn trong `valhalla.json` (`tile_dir`, `tile_extr
 Chạy Valhalla trong ứng dụng iOS là hạng mục riêng chưa làm: cần engine Valhalla dạng
 thư viện cho iOS. Trước khi có nó, ứng dụng chỉ hiển thị bản đồ; định tuyến online có
 thể dùng sau khi có dịch vụ phù hợp.
+
+
+## Trạng thái dữ liệu đã xác minh
+
+`Verify Vietnam map packages` chạy `pmtiles verify` trên từng gói tải từ R2 và ghi
+`v1/report/map-verification.json`. Lần chạy ngày 11/12/2026: **35/35 gói hợp lệ**,
+vector `mvt`, zoom 0–14, tổng 812.965.803 B (toàn quốc 331.310.267 B + 34 gói tỉnh
+khoảng 481,6 MB; gói tỉnh đã giảm khoảng 26% sau khi cắt theo polygon ADM1).
+
+Ví dụ vài gói để đối chiếu khi ứng dụng tải về:
+
+| Gói | Bytes | Tile |
+|---|---|---|
+| `v1/national/vietnam.pmtiles` | 331.310.267 | 415.793 |
+| `v1/provinces/ha-noi/ha-noi.pmtiles` | 23.074.082 | 1.083 |
+| `v1/provinces/ho-chi-minh/ho-chi-minh.pmtiles` | 25.102.808 | 2.008 |
+| `v1/provinces/ca-mau/ca-mau.pmtiles` | 5.582.531 | 2.046 |
+
+Gói tỉnh cắt theo polygon nên nhỏ hơn bản theo bounding box trước đây; dùng
+`sha256` trong báo cáo làm căn cứ kiểm tra sau khi tải, không dùng kích thước cũ.
