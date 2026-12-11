@@ -31,6 +31,16 @@ Build toàn bộ cũng chạy được theo cách đó: tạo hoặc sửa `conf
 
 Cần **một lần cập nhật Worker**: dán `cloudflare/worker.js` vào Cloudflare Dashboard → Worker `vietnam-offline-map-api` → Deploy. Bản đang chạy chưa có route `/` và chưa hỗ trợ range request, nên ứng dụng chỉ mở được sau bước này. Không cần đổi Secret hay quyền bucket.
 
+## Ứng dụng Android (Dart / Flutter)
+
+Mã nguồn Dart nằm trong `mobile/`, dùng Flutter nên **cùng mã này build được cho iOS** sau, không phải viết lại.
+
+- **Cài đặt**: địa chỉ API và `MAP_API_TOKEN`. Token ghi vào thư mục riêng của ứng dụng, không nằm trong mã nguồn, không commit.
+- **Bản đồ**: mở trang bản đồ do Worker phục vụ, token truyền qua fragment `#token=` (không gửi lên máy chủ) rồi xóa khỏi thanh địa chỉ.
+- **Gói bản đồ**: danh sách toàn quốc + 34 tỉnh/thành kèm dung lượng, tải về máy có thanh tiến trình, xóa từng gói, hiện tổng dung lượng đã dùng.
+
+Build APK: sửa `config/android-build.trigger` rồi commit; workflow `Build Android app` tự sinh thư mục Android bằng Flutter của runner, chạy `flutter analyze`, build APK và để tệp `app-debug.apk` trong artifact `vietnam-map-android-debug` của lần chạy. Tải artifact đó trên điện thoại Android để cài (bản debug ký bằng khóa debug, chỉ để chạy thử; bản phát hành cần khóa ký riêng của bạn).
+
 Vì chưa có thư mục cài đặt cố định, ứng dụng tự sửa bốn đường dẫn `mjolnir` trong `valhalla.json` sau khi giải nén gói routing về thư mục dữ liệu của ứng dụng; repo không phụ thuộc một đường dẫn cố định trên thiết bị.
 
 ## Kiểm tra và sửa catalog

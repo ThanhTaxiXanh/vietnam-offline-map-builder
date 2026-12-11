@@ -1,0 +1,71 @@
+name: Build Android app
+# Chạy bằng cách sửa config/android-build.trigger (hoặc workflow_dispatch).
+# Sinh thư mục platform Android bằng chính Flutter của runner rồi build APK debug,
+# nên repo chỉ giữ mã Dart, không giữ tệp Gradle do máy sinh.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "config/android-build.trigger"
+      - "mobile/**"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vietnam-offline-map-android
+  cancel-in-progress: false
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Show Flutter version
+        run: flutter --version
+      - name: Generate the Android platform folder
+        run: |
+          set -euo pipefail
+          flutter create --platforms=android --org com.thanhtaxixanh --project-name vietnam_map /tmp/scaffold
+          cp -r /tmp/scaffold/android mobile/android
+      - name: Add internet permission and set the app name
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          path = pathlib.Path("mobile/android/app/src/main/AndroidManifest.xml")
+          text = path.read_text(encoding="utf-8")
+          if "android.permission.INTERNET" not in text:
+              text = text.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
+                  1,
+              )
+          text = text.replace('android:label="vietnam_map"', 'android:label="Bản đồ Việt Nam"')
+          path.write_text(text, encoding="utf-8")
+          print(text)
+          PY
+      - name: Install packages and analyze
+        run: |
+          cd mobile
+          flutter pub get
+          flutter analyze --no-fatal-infos
+      - name: Build debug APK
+        run: |
+          cd mobile
+          flutter build apk --debug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vietnam-map-android-debug
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

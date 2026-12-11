@@ -3,3 +3,7 @@ build/
 *.pmtiles
 *.tar.gz
 .env
+mobile/android/
+mobile/build/
+mobile/.dart_tool/
+mobile/pubspec.lock

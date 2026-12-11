@@ -407,6 +407,19 @@
   };
   $("token").value = token();
 
+  // App Android/iOS truyền token qua fragment (#token=...): fragment không được
+  // gửi lên máy chủ, và được xóa khỏi thanh địa chỉ ngay sau khi lưu.
+  (function tokenFromFragment() {
+    const match = /(?:^|[#&])token=([^&]+)/.exec(location.hash || "");
+    if (!match) return;
+    try {
+      localStorage.setItem(TOKEN_KEY, decodeURIComponent(match[1]));
+    } catch (error) {
+      log("không lưu được token từ app: " + error.message);
+    }
+    history.replaceState(null, "", location.pathname + location.search);
+  })();
+
   log("Ứng dụng đã mở tại " + location.origin);
   if (token()) connect();
   else { chip.textContent = "chưa có token"; showOnlineNational(); }

@@ -1,0 +1,20 @@
+name: vietnam_map
+description: Bản đồ Việt Nam cho Android, cùng mã nguồn dùng lại cho iOS (Flutter, Dart).
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  path_provider: ^2.1.4
+  webview_flutter: ^4.7.0
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
