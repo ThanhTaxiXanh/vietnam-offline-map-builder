@@ -1,0 +1,88 @@
+name: Build Vietnam offline maps
+on:
+  workflow_dispatch:
+    inputs:
+      build_scope:
+        description: national = thử trước; all = toàn quốc + 34 tỉnh/thành
+        required: true
+        type: choice
+        options: [national, all]
+        default: national
+      include_routing:
+        description: Tạo một bộ định tuyến Valhalla toàn quốc
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vietnam-offline-map-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      R2_BUCKET: vietnam-offline-maps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-21-jre-headless
+          curl -fL https://github.com/protomaps/go-pmtiles/releases/latest/download/go-pmtiles_1.26.0_Linux_x86_64.tar.gz -o /tmp/pmtiles.tgz
+          tar -xzf /tmp/pmtiles.tgz -C /tmp
+          sudo install /tmp/pmtiles /usr/local/bin/pmtiles
+          python -m pip install awscli
+      - name: Validate credentials
+        run: |
+          test -n "$AWS_ACCESS_KEY_ID" || (echo "Missing R2_ACCESS_KEY_ID"; exit 1)
+          test -n "$AWS_SECRET_ACCESS_KEY" || (echo "Missing R2_SECRET_ACCESS_KEY"; exit 1)
+          test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID"; exit 1)
+          df -h
+      - name: Download Vietnam OSM extract
+        run: |
+          mkdir -p build
+          curl -fL --retry 3 https://download.geofabrik.de/asia/vietnam-latest.osm.pbf -o build/vietnam-latest.osm.pbf
+          ls -lh build/vietnam-latest.osm.pbf
+      - name: Build national and province PMTiles
+        env:
+          SCOPE: ${{ inputs.build_scope }}
+          BOUNDARIES_URL: ${{ vars.ADMIN_BOUNDARIES_URL }}
+        run: |
+          if [ "$SCOPE" = "all" ]; then
+            test -n "$BOUNDARIES_URL" || (echo "Set ADMIN_BOUNDARIES_URL first"; exit 1)
+            python src/build_maps.py --scope all --boundaries "$BOUNDARIES_URL"
+          else
+            python src/build_maps.py --scope national
+          fi
+      - name: Build nationwide routing archive
+        if: ${{ inputs.include_routing }}
+        run: bash src/build_routing.sh build/vietnam-latest.osm.pbf
+      - name: Upload to private R2
+        run: |
+          ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws --endpoint-url "$ENDPOINT" s3 cp build/vietnam.pmtiles "s3://${R2_BUCKET}/v1/national/vietnam.pmtiles"
+          if [ -d build/provinces ]; then aws --endpoint-url "$ENDPOINT" s3 cp build/provinces/ "s3://${R2_BUCKET}/v1/provinces/" --recursive; fi
+          if [ -f build/routing/valhalla-tiles.tar.gz ]; then aws --endpoint-url "$ENDPOINT" s3 cp build/routing/valhalla-tiles.tar.gz "s3://${R2_BUCKET}/v1/routing/valhalla-tiles.tar.gz"; fi
+          python - <<'PY'
+          import json,pathlib,datetime
+          p=pathlib.Path("build/build-report.json");d=json.loads(p.read_text())
+          d["built_at_utc"]=datetime.datetime.now(datetime.timezone.utc).isoformat()
+          d["routing_uploaded"]=pathlib.Path("build/routing/valhalla-tiles.tar.gz").exists()
+          d["bucket"]="vietnam-offline-maps";d["access"]="private"
+          pathlib.Path("build/catalog.json").write_text(json.dumps(d,ensure_ascii=False,indent=2))
+          PY
+          aws --endpoint-url "$ENDPOINT" s3 cp build/catalog.json "s3://${R2_BUCKET}/catalog.json" --content-type application/json
+      - name: Upload build report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vietnam-offline-map-report
+          path: build/*.json
+          if-no-files-found: ignore
+          retention-days: 30
