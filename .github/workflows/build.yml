@@ -10,7 +10,7 @@ on:
         description: national = thử trước; all = toàn quốc + 34 tỉnh/thành
         required: true
         type: choice
-        options: [national, all]
+        options: [catalog, national, all]
         default: national
       include_routing:
         description: Tạo một bộ định tuyến Valhalla toàn quốc
@@ -48,6 +48,7 @@ jobs:
           test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID"; exit 1)
           df -h
       - name: Download Vietnam OSM extract
+        if: ${{ inputs.build_scope != 'catalog' }}
         run: |
           mkdir -p build
           OSM_URL="${{ vars.OSM_PBF_URL }}"
@@ -57,6 +58,7 @@ jobs:
           test "$(stat -c%s build/vietnam-latest.osm.pbf)" -gt 100000000 || (echo "Downloaded PBF is unexpectedly small; refusing to build"; exit 1)
           ls -lh build/vietnam-latest.osm.pbf
       - name: Build national and province PMTiles
+        if: ${{ inputs.build_scope != 'catalog' }}
         env:
           SCOPE: ${{ inputs.build_scope || 'all' }}
           BOUNDARIES_OBJECT: source/vnm_admin_boundaries.geojson.zip
@@ -71,45 +73,98 @@ jobs:
             python src/build_maps.py --scope national
           fi
       - name: Build nationwide routing archive
-        if: ${{ inputs.include_routing || github.event_name == 'push' }}
+        if: ${{ inputs.build_scope != 'catalog' && (inputs.include_routing || github.event_name == 'push') }}
         run: bash src/build_routing.sh build/vietnam-latest.osm.pbf
       - name: Upload to private R2
+        env:
+          SCOPE: ${{ inputs.build_scope || 'all' }}
         run: |
+          set -euo pipefail
           ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          aws --endpoint-url "$ENDPOINT" s3 cp build/vietnam.pmtiles "s3://${R2_BUCKET}/v1/national/vietnam.pmtiles"
-          if [ -d build/provinces ]; then aws --endpoint-url "$ENDPOINT" s3 cp build/provinces/ "s3://${R2_BUCKET}/v1/provinces/" --recursive; fi
-          if [ -f build/routing/valhalla-tiles.tar.gz ]; then aws --endpoint-url "$ENDPOINT" s3 cp build/routing/valhalla-tiles.tar.gz "s3://${R2_BUCKET}/v1/routing/valhalla-tiles.tar.gz"; fi
+          if [ "$SCOPE" != "catalog" ]; then
+            aws --endpoint-url "$ENDPOINT" s3 cp build/vietnam.pmtiles "s3://${R2_BUCKET}/v1/national/vietnam.pmtiles"
+            if [ -d build/provinces ]; then
+              aws --endpoint-url "$ENDPOINT" s3 cp build/provinces/ "s3://${R2_BUCKET}/v1/provinces/" --recursive
+            fi
+            # Valhalla archive is 423 MiB: use single PutObject (R2 supports up to 5 GiB)
+            # to avoid the multipart InvalidPart failure observed in Actions #8.
+            if [ -s build/routing/valhalla-tiles.tar.gz ]; then
+              for attempt in 1 2 3; do
+                if aws --endpoint-url "$ENDPOINT" s3api put-object \
+                  --bucket "$R2_BUCKET" \
+                  --key "v1/routing/valhalla-tiles.tar.gz" \
+                  --body build/routing/valhalla-tiles.tar.gz \
+                  --content-type application/gzip; then
+                  break
+                fi
+                if [ "$attempt" -eq 3 ]; then exit 1; fi
+                sleep $((attempt * 10))
+              done
+              LOCAL_SIZE=$(stat -c%s build/routing/valhalla-tiles.tar.gz)
+              REMOTE_SIZE=$(aws --endpoint-url "$ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key "v1/routing/valhalla-tiles.tar.gz" --query ContentLength --output text)
+              test "$LOCAL_SIZE" = "$REMOTE_SIZE" || (echo "Routing object size mismatch"; exit 1)
+            fi
+          fi
           python - <<'PY'
-          import json,pathlib,datetime
-          p=pathlib.Path("build/build-report.json")
-          d=json.loads(p.read_text(encoding="utf-8"))
-          d["schema_version"]=2
+          import json,pathlib,datetime,subprocess
+          scope="${{ inputs.build_scope || 'all' }}"
+          endpoint="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          bucket="${R2_BUCKET}"
+          def head(key):
+              out=subprocess.check_output([
+                  "aws","--endpoint-url",endpoint,"s3api","head-object",
+                  "--bucket",bucket,"--key",key,"--query","ContentLength","--output","text"
+              ],text=True).strip()
+              return int(out)
+          if scope == "catalog":
+              cfg=json.loads(pathlib.Path("config/provinces.json").read_text(encoding="utf-8"))
+              national_key="v1/national/vietnam.pmtiles"
+              d={
+                  "schema_version":2,
+                  "source":"Geofabrik / OpenStreetMap",
+                  "bucket":bucket,
+                  "access":"private",
+                  "national":{"file":national_key,"bytes":head(national_key)},
+                  "provinces":[],
+                  "routing":None,
+                  "routing_uploaded":False
+              }
+              for p in cfg:
+                  slug=p["slug"]
+                  key=f"v1/provinces/{slug}/{slug}.pmtiles"
+                  d["provinces"].append({"slug":slug,"name":p["name"],"file":key,"bytes":head(key)})
+              try:
+                  key="v1/routing/valhalla-tiles.tar.gz"
+                  d["routing"]={"file":key,"format":"valhalla","archive":"tar.gz","bytes":head(key),"uploaded":True}
+                  d["routing_uploaded"]=True
+              except subprocess.CalledProcessError:
+                  pass
+          else:
+              p=pathlib.Path("build/build-report.json")
+              d=json.loads(p.read_text(encoding="utf-8"))
+              d["schema_version"]=2
+              national=d.get("national") or {}
+              national["file"]="v1/national/vietnam.pmtiles"
+              d["national"]=national
+              for province in d.get("provinces",[]):
+                  slug=province["slug"]
+                  province["file"]=f"v1/provinces/{slug}/{slug}.pmtiles"
+              d["routing_uploaded"]=False
+              d["routing"]=None
+              try:
+                  key="v1/routing/valhalla-tiles.tar.gz"
+                  d["routing"]={"file":key,"format":"valhalla","archive":"tar.gz","bytes":head(key),"uploaded":True}
+                  d["routing_uploaded"]=True
+              except subprocess.CalledProcessError:
+                  pass
           d["built_at_utc"]=datetime.datetime.now(datetime.timezone.utc).isoformat()
-          d["bucket"]="vietnam-offline-maps"
+          d["bucket"]=bucket
           d["access"]="private"
-          # Use stable R2 object keys, never ephemeral GitHub runner paths.
-          national=d.get("national") or {}
-          national["file"]="v1/national/vietnam.pmtiles"
-          d["national"]=national
-          for province in d.get("provinces",[]):
-              slug=province["slug"]
-              province["file"]=f"v1/provinces/{slug}/{slug}.pmtiles"
-          routing_path=pathlib.Path("build/routing/valhalla-tiles.tar.gz")
-          d["routing_uploaded"]=routing_path.is_file() and routing_path.stat().st_size > 0
-          d["routing"]={
-              "file":"v1/routing/valhalla-tiles.tar.gz",
-              "format":"valhalla",
-              "archive":"tar.gz",
-              "bytes":routing_path.stat().st_size if d["routing_uploaded"] else 0,
-              "uploaded":d["routing_uploaded"]
-          } if d["routing_uploaded"] else None
-          pathlib.Path("build/catalog.json").write_text(
-              json.dumps(d,ensure_ascii=False,indent=2),encoding="utf-8"
-          )
-          # Fail early if catalog cannot describe all expected packages.
-          assert national["file"] and national.get("bytes",0)>0
-          assert len(d.get("provinces",[])) in (0,34)
-          assert all(x.get("file") and x.get("bytes",0)>0 for x in d.get("provinces",[]))
+          assert d["national"]["bytes"]>0
+          assert len(d["provinces"])==34
+          assert all(p["bytes"]>0 and p.get("file") for p in d["provinces"])
+          pathlib.Path("build").mkdir(exist_ok=True)
+          pathlib.Path("build/catalog.json").write_text(json.dumps(d,ensure_ascii=False,indent=2),encoding="utf-8")
           PY
           aws --endpoint-url "$ENDPOINT" s3 cp build/catalog.json "s3://${R2_BUCKET}/catalog.json" --content-type application/json
       - name: Upload build report
