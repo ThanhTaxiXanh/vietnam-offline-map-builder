@@ -13,6 +13,8 @@ Tạo R2 S3 credentials chỉ có quyền object read/write trên bucket này. K
 ## Chạy
 Actions → Build Vietnam offline maps → Run workflow. Chạy `national` trước, sau đó `all`. `routing` chỉ dựng lại bộ định tuyến, không dựng lại bản đồ. Chạy do push chỉ làm mới catalog: không tải PBF, không build lại bản đồ.
 
+Dựng lại bộ định tuyến không cần bấm Run workflow: sửa `config/routing-build.trigger` rồi commit, workflow `Build Valhalla routing package` tự chạy và tự nghiệm thu trước khi tải lên.
+
 ## Kiểm tra và sửa catalog
 
 `catalog.json` chỉ được tạo từ object đã kiểm tra thật trên R2 bằng `head-object` (`src/build_catalog.py`); script đọc `R2_BUCKET` và `CF_ACCOUNT_ID` từ biến môi trường. Thiếu một object bắt buộc thì bước catalog thất bại thay vì ghi số liệu sai, và lỗi kiểm tra object không bị coi là "routing không tồn tại".
