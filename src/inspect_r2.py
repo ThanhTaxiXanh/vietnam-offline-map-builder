@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import pathlib
+import sys
 import tarfile
 
 import r2
@@ -24,11 +25,11 @@ def group_of(key):
     return "other"
 
 
-def inspect_archive(path):
-    """Cấu trúc archive Valhalla: số entry, thư mục gốc, admin/timezone, tile extract."""
+def inspect_archive(path, install_dir=None):
+    """Cấu trúc archive Valhalla: số entry, tile, admin/timezone, tile extract, config."""
     summary = {"bytes": os.path.getsize(path)}
-    top, entries = set(), 0
-    admin = tz_world = extract = config = None
+    top, entries, tiles = set(), 0, 0
+    admin = timezone = extract = config = None
     with tarfile.open(path, "r:gz") as archive:
         for member in archive:
             entries += 1
@@ -36,10 +37,12 @@ def inspect_archive(path):
             while name.startswith("./"):
                 name = name[2:]
             top.add(name.split("/")[0])
-            if name.endswith("admin.sqlite"):
+            if name.endswith(".gph"):
+                tiles += 1
+            elif name.endswith(("admin.sqlite", "admins.sqlite")):
                 admin = name
-            elif name.endswith("tz_world.sqlite"):
-                tz_world = name
+            elif name.endswith(("tz_world.sqlite", "timezones.sqlite")):
+                timezone = name
             elif name.endswith("valhalla_tiles.tar"):
                 extract = {"name": name, "bytes": member.size}
             elif name.endswith("valhalla.json") and config is None:
@@ -50,9 +53,10 @@ def inspect_archive(path):
                     config = None
     summary.update({
         "entries": entries,
+        "tiles": tiles,
         "top_level": sorted(top),
         "admin_sqlite": admin,
-        "tz_world_sqlite": tz_world,
+        "timezone_sqlite": timezone,
         "tile_extract": extract,
     })
     mjolnir = (config or {}).get("mjolnir") or {}
@@ -61,13 +65,43 @@ def inspect_archive(path):
             key: mjolnir.get(key)
             for key in ("tile_dir", "tile_extract", "admin", "timezone", "concurrency")
         }
+    summary["problems"] = archive_problems(summary, install_dir)
     return summary
+
+
+def archive_problems(summary, install_dir=None):
+    """Lỗi khiến gói routing không dùng được trên thiết bị."""
+    problems = []
+    if summary["entries"] == 0:
+        problems.append("archive rỗng")
+    if not summary["tiles"]:
+        problems.append("không có tile .gph nào")
+    if not summary["tile_extract"]:
+        problems.append("thiếu valhalla_tiles.tar (Valhalla nạp tile chậm hoặc không nạp)")
+    if not summary["admin_sqlite"]:
+        problems.append("thiếu admin.sqlite (mất thuộc tính ranh giới hành chính)")
+    if not summary["timezone_sqlite"]:
+        problems.append("thiếu timezones.sqlite (mất thuộc tính theo giờ)")
+    paths = summary.get("config_paths") or {}
+    if not paths:
+        problems.append("không đọc được mjolnir trong valhalla.json")
+    for key, value in paths.items():
+        if not value:
+            problems.append(f"valhalla.json thiếu mjolnir.{key}")
+        elif str(value).startswith("/work"):
+            problems.append(f"mjolnir.{key} còn trỏ đường dẫn build: {value}")
+        elif install_dir and not str(value).startswith(install_dir.rstrip("/") + "/"):
+            problems.append(f"mjolnir.{key} không nằm trong {install_dir}: {value}")
+    return problems
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="build/r2-inventory.json")
     parser.add_argument("--download", help="tải archive routing về đây để kiểm tra cấu trúc bên trong")
+    parser.add_argument("--install-dir", default=os.environ.get("VALHALLA_INSTALL_DIR", "/data/valhalla"))
+    parser.add_argument("--require-complete", action="store_true",
+                        help="thất bại nếu gói routing thiếu tệp bắt buộc hoặc sai đường dẫn")
     args = parser.parse_args()
 
     endpoint, bucket = r2.configuration()
@@ -126,15 +160,21 @@ def main():
         if routing:
             size = r2.download(endpoint, bucket, ROUTING_KEY, args.download)
             print(f"ROUTING_DOWNLOAD bytes={size} path={args.download}")
-            archive = inspect_archive(args.download)
+            archive = inspect_archive(args.download, args.install_dir)
             inventory["routing"]["archive"] = archive
             print(
-                f"ROUTING_ARCHIVE entries={archive['entries']} top_level={archive['top_level']} "
-                f"admin_sqlite={archive['admin_sqlite']} tz_world_sqlite={archive['tz_world_sqlite']} "
+                f"ROUTING_ARCHIVE entries={archive['entries']} tiles={archive['tiles']} "
+                f"top_level={archive['top_level']} admin_sqlite={archive['admin_sqlite']} "
+                f"timezone_sqlite={archive['timezone_sqlite']} "
                 f"tile_extract={'yes' if archive['tile_extract'] else 'no'}"
             )
             if archive.get("config_paths"):
                 print(f"ROUTING_CONFIG {json.dumps(archive['config_paths'], ensure_ascii=False)}")
+            if archive["problems"]:
+                for problem in archive["problems"]:
+                    print(f"ROUTING_PROBLEM {problem}")
+            else:
+                print(f"ROUTING_ARCHIVE_COMPLETE install_dir={args.install_dir}")
         else:
             print("ROUTING_DOWNLOAD skipped: object không tồn tại trên R2")
             inventory["routing"]["archive"] = None
@@ -144,6 +184,19 @@ def main():
     out.write_text(json.dumps(inventory, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"INVENTORY_WRITTEN {out}")
 
+    if args.require_complete:
+        if not routing:
+            print("ROUTING_INCOMPLETE không có object routing trên R2")
+            return 1
+        problems = (inventory["routing"].get("archive") or {}).get("problems") or []
+        if not inventory["routing"].get("archive"):
+            print("ROUTING_INCOMPLETE chưa kiểm tra archive (thiếu --download)")
+            return 1
+        if problems:
+            print(f"ROUTING_INCOMPLETE {len(problems)} lỗi")
+            return 1
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -11,6 +11,11 @@ on:
         required: true
         type: boolean
         default: true
+      require_complete:
+        description: Thất bại nếu gói routing thiếu tệp bắt buộc hoặc sai đường dẫn
+        required: true
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -26,7 +31,9 @@ jobs:
       AWS_DEFAULT_REGION: auto
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       R2_BUCKET: vietnam-offline-maps
+      # Chạy do push luôn tải archive và luôn kiểm tra đủ tệp: đây là bước nghiệm thu.
       DOWNLOAD_ARCHIVE: ${{ github.event_name == 'push' || inputs.download_archive }}
+      REQUIRE_COMPLETE: ${{ github.event_name == 'push' || inputs.require_complete }}
     steps:
       - uses: actions/checkout@v4
       - name: Install AWS CLI
@@ -40,13 +47,16 @@ jobs:
           test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID"; exit 1)
           df -h
       # Chỉ đọc: xác nhận object routing có tồn tại, kích thước, thời điểm cập nhật,
-      # rồi kiểm tra cấu trúc archive (admin.sqlite, tz_world.sqlite, tile extract).
+      # rồi kiểm tra cấu trúc archive (tile, valhalla_tiles.tar, admin, timezone, config).
       - name: Inspect routing object and archive
         run: |
           set -euo pipefail
           ARGS=(--out build/routing-inventory.json)
           if [ "$DOWNLOAD_ARCHIVE" = "true" ]; then
             ARGS+=(--download build/probe/valhalla-tiles.tar.gz)
+          fi
+          if [ "$REQUIRE_COMPLETE" = "true" ]; then
+            ARGS+=(--require-complete)
           fi
           python src/inspect_r2.py "${ARGS[@]}"
       - name: Upload inventory
