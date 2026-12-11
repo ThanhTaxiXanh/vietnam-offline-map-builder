@@ -81,11 +81,35 @@ jobs:
           if [ -f build/routing/valhalla-tiles.tar.gz ]; then aws --endpoint-url "$ENDPOINT" s3 cp build/routing/valhalla-tiles.tar.gz "s3://${R2_BUCKET}/v1/routing/valhalla-tiles.tar.gz"; fi
           python - <<'PY'
           import json,pathlib,datetime
-          p=pathlib.Path("build/build-report.json");d=json.loads(p.read_text())
+          p=pathlib.Path("build/build-report.json")
+          d=json.loads(p.read_text(encoding="utf-8"))
+          d["schema_version"]=2
           d["built_at_utc"]=datetime.datetime.now(datetime.timezone.utc).isoformat()
-          d["routing_uploaded"]=pathlib.Path("build/routing/valhalla-tiles.tar.gz").exists()
-          d["bucket"]="vietnam-offline-maps";d["access"]="private"
-          pathlib.Path("build/catalog.json").write_text(json.dumps(d,ensure_ascii=False,indent=2))
+          d["bucket"]="vietnam-offline-maps"
+          d["access"]="private"
+          # Use stable R2 object keys, never ephemeral GitHub runner paths.
+          national=d.get("national") or {}
+          national["file"]="v1/national/vietnam.pmtiles"
+          d["national"]=national
+          for province in d.get("provinces",[]):
+              slug=province["slug"]
+              province["file"]=f"v1/provinces/{slug}/{slug}.pmtiles"
+          routing_path=pathlib.Path("build/routing/valhalla-tiles.tar.gz")
+          d["routing_uploaded"]=routing_path.is_file() and routing_path.stat().st_size > 0
+          d["routing"]={
+              "file":"v1/routing/valhalla-tiles.tar.gz",
+              "format":"valhalla",
+              "archive":"tar.gz",
+              "bytes":routing_path.stat().st_size if d["routing_uploaded"] else 0,
+              "uploaded":d["routing_uploaded"]
+          } if d["routing_uploaded"] else None
+          pathlib.Path("build/catalog.json").write_text(
+              json.dumps(d,ensure_ascii=False,indent=2),encoding="utf-8"
+          )
+          # Fail early if catalog cannot describe all expected packages.
+          assert national["file"] and national.get("bytes",0)>0
+          assert len(d.get("provinces",[])) in (0,34)
+          assert all(x.get("file") and x.get("bytes",0)>0 for x in d.get("provinces",[]))
           PY
           aws --endpoint-url "$ENDPOINT" s3 cp build/catalog.json "s3://${R2_BUCKET}/catalog.json" --content-type application/json
       - name: Upload build report
