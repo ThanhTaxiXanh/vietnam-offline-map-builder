@@ -1,0 +1,123 @@
+name: Build Valhalla routing package
+# Chạy bằng cách sửa config/routing-build.trigger (hoặc workflow_dispatch).
+# Chỉ dựng lại bộ định tuyến: không tải lại, không dựng lại bản đồ toàn quốc
+# và 34 gói tỉnh/thành đang hợp lệ.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "config/routing-build.trigger"
+      - "src/build_routing.sh"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vietnam-offline-map-routing-build
+  cancel-in-progress: false
+jobs:
+  build-routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      R2_BUCKET: vietnam-offline-maps
+      VALHALLA_INSTALL_DIR: /data/valhalla
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y awscli
+      - name: Validate credentials
+        run: |
+          test -n "$AWS_ACCESS_KEY_ID" || (echo "Missing R2_ACCESS_KEY_ID"; exit 1)
+          test -n "$AWS_SECRET_ACCESS_KEY" || (echo "Missing R2_SECRET_ACCESS_KEY"; exit 1)
+          test -n "$CF_ACCOUNT_ID" || (echo "Missing CF_ACCOUNT_ID"; exit 1)
+          df -h
+      - name: Download Vietnam OSM extract
+        run: |
+          mkdir -p build
+          OSM_URL="${{ vars.OSM_PBF_URL }}"
+          if [ -z "$OSM_URL" ]; then OSM_URL="https://download.geofabrik.de/asia/vietnam-latest.osm.pbf"; fi
+          echo "Downloading OSM extract from: $OSM_URL"
+          curl -fL --retry 10 --retry-all-errors --retry-connrefused --retry-delay 15 --retry-max-time 600 --connect-timeout 30 --max-time 3600 "$OSM_URL" -o build/vietnam-latest.osm.pbf
+          test "$(stat -c%s build/vietnam-latest.osm.pbf)" -gt 100000000 || (echo "Downloaded PBF is unexpectedly small; refusing to build"; exit 1)
+          ls -lh build/vietnam-latest.osm.pbf
+      - name: Build routing tiles and archive
+        run: bash src/build_routing.sh build/vietnam-latest.osm.pbf
+      # Không tải lên gói chưa đạt: thiếu tệp hoặc còn đường dẫn /work thì dừng ở đây
+      # và gói đang có trên R2 được giữ nguyên.
+      - name: Verify archive before upload
+        run: |
+          set -euo pipefail
+          python src/inspect_r2.py \
+            --archive build/routing/valhalla-tiles.tar.gz \
+            --out build/routing-verify.json \
+            --require-complete
+      # Nghiệm thu thật: chạy Valhalla từ gói vừa build, trên đúng đường dẫn mà
+      # thiết bị sẽ dùng, rồi yêu cầu một hành trình Hà Nội → TP. Hồ Chí Minh.
+      - name: Smoke test the new package
+        run: |
+          set -euo pipefail
+          mkdir -p build/probe/extract
+          tar -xzf build/routing/valhalla-tiles.tar.gz -C build/probe/extract
+          docker run --rm -d --name valhalla-smoke \
+            -v "$PWD/build/probe/extract:$VALHALLA_INSTALL_DIR" \
+            -p 8002:8002 \
+            ghcr.io/valhalla/valhalla:latest \
+            valhalla_service "$VALHALLA_INSTALL_DIR/valhalla.json" 1
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8002/status > /dev/null 2>&1; then break; fi
+            if [ "$attempt" -eq 60 ]; then
+              docker logs valhalla-smoke || true
+              echo "Valhalla không khởi động được từ gói vừa build"
+              exit 1
+            fi
+            sleep 5
+          done
+          curl -fsS http://localhost:8002/status
+          curl -fsS http://localhost:8002/route \
+            --data '{"locations":[{"lat":21.0278,"lon":105.8342},{"lat":10.7769,"lon":106.7009}],"costing":"auto"}' \
+            -o build/route-smoke.json
+          python -c 'import json,sys;d=json.load(open("build/route-smoke.json"));t=d.get("trip") or {};s=t.get("summary") or {};print("ROUTE_SMOKE has_trip=%s length_km=%s time_s=%s" % (bool(t),s.get("length"),s.get("time")));sys.exit(0 if t else 1)'
+      - name: Upload routing package
+        run: |
+          set -euo pipefail
+          ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          KEY="v1/routing/valhalla-tiles.tar.gz"
+          for attempt in 1 2 3; do
+            if aws --endpoint-url "$ENDPOINT" s3api put-object \
+              --bucket "$R2_BUCKET" \
+              --key "$KEY" \
+              --body build/routing/valhalla-tiles.tar.gz \
+              --content-type application/gzip; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
+          LOCAL=$(stat -c%s build/routing/valhalla-tiles.tar.gz)
+          REMOTE=$(aws --endpoint-url "$ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key "$KEY" --query ContentLength --output text)
+          test "$LOCAL" = "$REMOTE" || (echo "Routing object size mismatch"; exit 1)
+          echo "ROUTING_UPLOADED bytes=$REMOTE"
+      - name: Publish catalog from verified R2 objects
+        run: |
+          set -euo pipefail
+          python src/build_catalog.py --out build/catalog.json
+          ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws --endpoint-url "$ENDPOINT" s3 cp build/catalog.json "s3://${R2_BUCKET}/catalog.json" --content-type application/json
+          aws --endpoint-url "$ENDPOINT" s3api head-object --bucket "$R2_BUCKET" --key catalog.json --query "[ContentLength,LastModified]" --output text
+      - name: Clean up smoke container
+        if: always()
+        run: docker rm -f valhalla-smoke || true
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vietnam-offline-map-routing-verify
+          path: build/*.json
+          if-no-files-found: ignore
+          retention-days: 30

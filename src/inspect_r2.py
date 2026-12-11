@@ -101,10 +101,28 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="build/r2-inventory.json")
     parser.add_argument("--download", help="tải archive routing về đây để kiểm tra cấu trúc bên trong")
+    parser.add_argument("--archive", help="kiểm tra một archive có sẵn trên đĩa, không đọc R2")
     parser.add_argument("--install-dir", default=os.environ.get("VALHALLA_INSTALL_DIR", "/data/valhalla"))
     parser.add_argument("--require-complete", action="store_true",
                         help="thất bại nếu gói routing thiếu tệp bắt buộc hoặc sai đường dẫn")
     args = parser.parse_args()
+
+    if args.archive:
+        # Kiểm tra gói vừa build trước khi tải lên: không đụng tới R2.
+        archive = inspect_archive(args.archive, args.install_dir)
+        out = pathlib.Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"archive": archive}, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(
+            f"ROUTING_ARCHIVE_LOCAL entries={archive['entries']} tiles={archive['tiles']} "
+            f"admin_sqlite={archive['admin_sqlite']} timezone_sqlite={archive['timezone_sqlite']} "
+            f"tile_extract={'yes' if archive['tile_extract'] else 'no'} bytes={archive['bytes']}"
+        )
+        for problem in archive["problems"]:
+            print(f"ROUTING_PROBLEM {problem}")
+        if args.require_complete and archive["problems"]:
+            return 1
+        return 0
 
     endpoint, bucket = r2.configuration()
 
