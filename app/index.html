@@ -374,6 +374,22 @@
     log("nhãn tỉnh/thành: " + data.features.length);
   }
 
+  // Tự kiểm tra đường dữ liệu: đọc 64 byte đầu của gói qua Range và in ra
+  // magic "PMTiles". Nếu magic sai hoặc không có content-range thì lỗi nằm ở
+  // máy chủ/đường dẫn, không phải ở kiểu hiển thị.
+  async function checkArchive(url) {
+    try {
+      const response = await rawFetch(url, { headers: { range: "bytes=0-63" } });
+      const buffer = await response.arrayBuffer();
+      const head = new Uint8Array(buffer, 0, Math.min(7, buffer.byteLength));
+      const magic = String.fromCharCode.apply(null, head);
+      log("gói: " + response.status + " " + buffer.byteLength + " B magic=" + magic +
+        " content-range=" + (response.headers.get("content-range") || "không có"));
+    } catch (error) {
+      log("gói: lỗi đọc " + error.message);
+    }
+  }
+
   function ensureMap(url) {
     if (!protocol) {
       protocol = new pmtiles.Protocol();
@@ -399,7 +415,14 @@
     });
     map.on("load", () => {
       log("MapLibre: đã tải kiểu hiển thị");
+      log("khung vẽ: " + map.getCanvas().width + "x" + map.getCanvas().height);
       addProvinceLabels();
+      checkArchive(url);
+    });
+    map.on("idle", () => {
+      const features = map.querySourceFeatures("vn");
+      log("nguồn vn: " + features.length + " feature, tile đã tải=" +
+        (map.areTilesLoaded() ? "có" : "chưa"));
     });
   }
 
