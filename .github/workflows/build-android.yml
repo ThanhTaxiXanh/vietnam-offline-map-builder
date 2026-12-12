@@ -43,7 +43,15 @@ jobs:
           set -euo pipefail
           mkdir -p mobile/assets/app
           cp app/index.html mobile/assets/app/index.html
-          wc -c mobile/assets/app/index.html
+          mkdir -p mobile/assets/app/vendor
+          curl -fL --retry 5 https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js -o mobile/assets/app/vendor/maplibre-gl.js
+          curl -fL --retry 5 https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css -o mobile/assets/app/vendor/maplibre-gl.css
+          curl -fL --retry 5 https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js -o mobile/assets/app/vendor/pmtiles.js
+          # Android dùng thư viện đóng gói trong APK; bản web Worker vẫn dùng CDN.
+          sed -i 's#https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css#/vendor/maplibre-gl.css#g' mobile/assets/app/index.html
+          sed -i 's#https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js#/vendor/maplibre-gl.js#g' mobile/assets/app/index.html
+          sed -i 's#https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js#/vendor/pmtiles.js#g' mobile/assets/app/index.html
+          wc -c mobile/assets/app/index.html mobile/assets/app/vendor/*
       - name: Add internet permission and set the app name
         run: |
           set -euo pipefail
