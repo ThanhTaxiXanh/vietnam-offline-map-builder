@@ -158,15 +158,23 @@ class LocalServer {
       await _close(request, HttpStatus.notFound);
       return;
     }
-    final size = await file.length();
+    final stat = await file.stat();
+    final size = stat.size;
+    // PMTiles giữ ETag từ lần đọc đầu và gửi lại trong các Range request.
+    // Thiếu ETag khiến pmtiles.js báo "non-matching ETag undefined".
+    final etag = '"${size}-${stat.modified.microsecondsSinceEpoch}"';
     final range = request.headers.value(HttpHeaders.rangeHeader);
-    if (range == null) {
+    if (request.method == 'HEAD' || range == null) {
       final response = request.response
         ..statusCode = HttpStatus.ok
         ..headers.contentType = ContentType.binary
         ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes')
+        ..headers.set(HttpHeaders.etagHeader, etag)
+        ..headers.set(HttpHeaders.lastModifiedHeader, HttpDate.format(stat.modified))
         ..headers.set(HttpHeaders.contentLengthHeader, '$size');
-      await response.addStream(file.openRead());
+      if (request.method != 'HEAD') {
+        await response.addStream(file.openRead());
+      }
       await response.close();
       return;
     }
@@ -201,6 +209,8 @@ class LocalServer {
       ..statusCode = HttpStatus.partialContent
       ..headers.contentType = ContentType.binary
       ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes')
+      ..headers.set(HttpHeaders.etagHeader, etag)
+      ..headers.set(HttpHeaders.lastModifiedHeader, HttpDate.format(stat.modified))
       ..headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/$size')
       ..headers.set(HttpHeaders.contentLengthHeader, '$length');
     await response.addStream(file.openRead(start, end + 1));
