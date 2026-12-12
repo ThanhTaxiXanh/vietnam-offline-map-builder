@@ -17,19 +17,66 @@ String humanSize(int bytes) {
 /// Bản đồ: trang do máy chủ nhỏ trong ứng dụng phục vụ, đọc các gói .pmtiles đã
 /// tải về máy. Tách riêng thành WebView để phần quản lý gói và cài đặt là Dart
 /// thuần, thay được bằng renderer native sau này mà không đổi phần còn lại.
-class MapTab extends StatelessWidget {
-  const MapTab({super.key, required this.localUrl, required this.generation});
+class MapTab extends StatefulWidget {
+  const MapTab({
+    super.key,
+    required this.localUrl,
+    required this.onlineUrl,
+    required this.token,
+    required this.generation,
+  });
 
   final String? localUrl;
+  final String onlineUrl;
+  final String token;
   final int generation;
 
   @override
+  State<MapTab> createState() => _MapTabState();
+}
+
+class _MapTabState extends State<MapTab> {
+  bool _online = false;
+
+  @override
   Widget build(BuildContext context) {
-    final url = localUrl;
-    if (url == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    return MapWebView(key: ValueKey('$url|$generation'), url: url);
+    final local = widget.localUrl;
+    final online = widget.onlineUrl.isEmpty
+        ? null
+        : '${widget.onlineUrl}/#token=${Uri.encodeComponent(widget.token)}';
+    final url = _online ? online : local;
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: SegmentedButton<bool>(
+            segments: const <ButtonSegment<bool>>[
+              ButtonSegment<bool>(
+                value: false,
+                icon: Icon(Icons.offline_pin_outlined),
+                label: Text('Offline'),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                icon: Icon(Icons.cloud_outlined),
+                label: Text('Online'),
+              ),
+            ],
+            selected: <bool>{_online},
+            onSelectionChanged: (selection) =>
+                setState(() => _online = selection.first),
+          ),
+        ),
+        Expanded(
+          child: url == null
+              ? const Center(child: CircularProgressIndicator())
+              : MapWebView(
+                  key: ValueKey('$url|${widget.generation}'),
+                  url: url,
+                ),
+        ),
+      ],
+    );
   }
 }
 
