@@ -49,6 +49,10 @@ class LocalServer {
         await _labels(request);
         return;
       }
+      if (path.startsWith('/vendor/')) {
+        await _vendor(request, path.substring('/vendor/'.length));
+        return;
+      }
       if (path.startsWith('/tiles/')) {
         await _tile(request, path.substring('/tiles/'.length));
         return;
@@ -145,6 +149,32 @@ class LocalServer {
       ..headers.contentType = ContentType('application', 'geo+json', charset: 'utf-8')
       ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
     response.add(bytes);
+    await response.close();
+  }
+
+  Future<void> _vendor(HttpRequest request, String name) async {
+    const allowed = <String>{
+      'maplibre-gl.js',
+      'maplibre-gl.css',
+      'pmtiles.js',
+    };
+    if (!allowed.contains(name)) {
+      await _close(request, HttpStatus.notFound);
+      return;
+    }
+    final data = await rootBundle.load('assets/app/vendor/$name');
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    final type = name.endsWith('.css')
+        ? ContentType('text', 'css', charset: 'utf-8')
+        : ContentType('application', 'javascript', charset: 'utf-8');
+    final response = request.response
+      ..statusCode = HttpStatus.ok
+      ..headers.contentType = type
+      ..headers.set(HttpHeaders.cacheControlHeader, 'public, max-age=31536000, immutable')
+      ..headers.set(HttpHeaders.contentLengthHeader, '${bytes.length}');
+    if (request.method != 'HEAD') {
+      response.add(bytes);
+    }
     await response.close();
   }
 
