@@ -148,7 +148,53 @@ class _HomePageState extends State<HomePage> {
       body: IndexedStack(
         index: _tab,
         children: <Widget>[
-          MapTab(localUrl: _localUrl, generation: _mapGeneration),
+          MapTab(
+            localUrl: _localUrl,
+            onlineUrl: _baseUrl.trim().replaceAll(RegExp(r'/+
+          PackagesTab(
+            api: _api,
+            catalog: _catalog,
+            store: _store,
+            onChanged: () => setState(() => _mapGeneration++),
+          ),
+          SettingsTab(
+            baseUrl: _baseUrl,
+            token: _token,
+            status: _status,
+            busy: _busy,
+            onSave: _save,
+            onRefresh: _connect,
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (int index) => setState(() => _tab = index),
+        destinations: const <NavigationDestination>[
+          NavigationDestination(
+            icon: Icon(Icons.map_outlined),
+            selectedIcon: Icon(Icons.map),
+            label: 'Bản đồ',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.download_outlined),
+            selectedIcon: Icon(Icons.download),
+            label: 'Gói bản đồ',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: 'Cài đặt',
+          ),
+        ],
+      ),
+    );
+  }
+}
+), ''),
+            token: _token,
+            generation: _mapGeneration,
+          ),
           PackagesTab(
             api: _api,
             catalog: _catalog,
