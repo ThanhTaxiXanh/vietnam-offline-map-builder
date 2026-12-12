@@ -46,13 +46,17 @@ async function serveObject(request, env, key) {
   const head = await env.MAPS.head(key);
   if (!head) return reply({ error: "not_found" }, 404);
 
+  // R2 thường cung cấp httpEtag; fallback ổn định để HEAD và mọi Range
+  // response luôn trả cùng một ETag nếu metadata của object không có giá trị đó.
+  const etag = head.httpEtag || head.etag ||
+    '"r2-' + head.size + '-' + (head.uploaded ? head.uploaded.getTime() : 0) + '"';
   const headers = new Headers({
     "accept-ranges": "bytes",
     "content-type": contentType(key),
     "cache-control": "private, no-store",
     "x-content-type-options": "nosniff",
     "content-length": String(head.size),
-    etag: head.httpEtag || "",
+    "etag": etag,
   });
   if (request.method === "HEAD") return new Response(null, { headers });
 
@@ -69,7 +73,8 @@ async function serveObject(request, env, key) {
     headers.set("content-range", `bytes ${range.start}-${range.end}/${head.size}`);
     headers.set("content-length", String(range.length));
   }
-  if (object.httpEtag) headers.set("etag", object.httpEtag);
+  // Không ghi đè bằng undefined: ETag phải giống HEAD và mọi Range response.
+  if (object.httpEtag || object.etag) headers.set("etag", object.httpEtag || object.etag);
   return new Response(object.body, { status: range.kind === "range" ? 206 : 200, headers });
 }
 
